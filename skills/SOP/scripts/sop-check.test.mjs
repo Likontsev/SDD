@@ -65,6 +65,20 @@ test('heading with an id that is not in the model is reported', () => {
   assert.ok(result.lines.some((l) => /\bghost_task\b/.test(l)), result.lines.join('\n'));
 });
 
+test('result line with an id that is not an end event of the model is reported', () => {
+  const sop = broken('`rejected` - Заявка отклонена', '`cancelled` - Заявка отменена.\n\n`rejected` - Заявка отклонена');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 1);
+  assert.ok(result.lines.some((l) => /раздел 11/.test(l) && /\bcancelled\b/.test(l)), result.lines.join('\n'));
+});
+
+test('front matter without bpmn_sha256 is a usage error (code 2)', () => {
+  const sop = exampleSop.replace(/^bpmn_sha256: .*\n/m, '');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 2);
+  assert.match(result.lines.join('\n'), /bpmn_sha256/);
+});
+
 test('changed bpmn_sha256 marks the SOP as outdated', () => {
   const sop = broken('bpmn_sha256: 95a0642b', 'bpmn_sha256: 00000000');
   const result = checkText(sop, exampleModel);
