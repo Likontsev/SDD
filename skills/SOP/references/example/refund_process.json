@@ -1,0 +1,29 @@
+{"process": [
+  {"type": "pool", "id": "customer", "process_id": "customer_process", "label": "Customer", "process": [],
+   "message_flows": [{"id": "request_msg", "source_ref": "customer", "target_ref": "refund_requested", "label": "Refund request"}]},
+  {"type": "pool", "id": "shop", "process_id": "refund_process", "label": "Shop",
+   "lanes": [{"id": "support", "label": "Support"}, {"id": "billing", "label": "billing-service"}],
+   "process": [
+     {"type": "startEvent", "id": "refund_requested", "label": "Refund requested", "eventDefinition": "messageEventDefinition", "lane_id": "support"},
+     {"type": "userTask", "id": "review_request", "label": "Review request", "lane_id": "support",
+      "boundary_events": [{"type": "boundaryEvent", "id": "review_sla", "label": "24 h", "eventDefinition": "timerEventDefinition",
+        "cancel_activity": false, "timer": {"type": "duration", "value": "PT24H"},
+        "path": [{"type": "sendTask", "id": "escalate", "label": "Escalate to lead", "lane_id": "support"},
+                 {"type": "endEvent", "id": "escalated", "label": "Escalated", "lane_id": "support"}]}]},
+     {"type": "exclusiveGateway", "id": "approved_gw", "label": "Approved?", "has_join": false, "lane_id": "support",
+      "branches": [
+        {"condition": "Yes", "path": [
+          {"type": "serviceTask", "id": "issue_refund", "label": "Issue refund", "lane_id": "billing",
+           "boundary_events": [{"type": "boundaryEvent", "id": "refund_failed", "label": "Payment API error",
+             "eventDefinition": "errorEventDefinition", "cancel_activity": true,
+             "path": [{"type": "userTask", "id": "refund_manually", "label": "Refund manually", "lane_id": "support"}],
+             "next": "notify_refunded"}]},
+          {"type": "sendTask", "id": "notify_refunded", "label": "Notify customer", "lane_id": "billing"},
+          {"type": "endEvent", "id": "refunded", "label": "Refunded", "lane_id": "billing"}]},
+        {"condition": "No", "path": [
+          {"type": "sendTask", "id": "notify_rejected", "label": "Send rejection", "lane_id": "support"},
+          {"type": "endEvent", "id": "rejected", "label": "Rejected", "lane_id": "support"}]}]}],
+   "message_flows": [
+     {"id": "refund_msg", "source_ref": "notify_refunded", "target_ref": "customer", "label": "Refund notice"},
+     {"id": "reject_msg", "source_ref": "notify_rejected", "target_ref": "customer", "label": "Rejection"}]}
+]}
