@@ -1,12 +1,16 @@
 # sdd
 
-Плагин для разработки через спецификацию (spec-driven development). Работа идёт по фазам с остановкой на каждой: карта модулей, Specify, Plan, Tasks, Implement, Review. Следующая фаза начинается только после одобрения пользователя, а перед слиянием каждое изменение проходит независимое ревью.
+Плагин Claude Code для разработки через спецификацию (spec-driven development). Работа идёт по фазам с остановкой на каждой: карта модулей, Specify, Plan, Tasks, Implement, Review. Следующая фаза начинается только после одобрения человека, а перед слиянием каждое изменение проходит независимое ревью.
 
 ## Состав
 
 Скиллы (вызываются как `sdd:<имя>`):
 
-- `SDD` - процесс целиком: спецификация, фазы, согласования, обязательная фаза Review. Справочники лежат в `skills/SDD/references/`: Definition of Done, чек-листы по безопасности, производительности и тестам и `diagrams.md` - обязательный раздел схем в спеке (C4, arc42, ISO/IEC/IEEE 42010, UML, DFD с границами доверия; Mermaid; много маленьких схем вместо одной большой) и `bpmn.md` - обязательный раздел бизнес-процессов в BPMN 2.0 (роли, передачи работы, сроки, исключения; рисуется через MCP-сервер `bpmn`, файлы `.bpmn` и `.json` лежат в `docs/bpmn/`).
+- `SDD` - процесс целиком: спецификация, фазы, согласования, обязательная фаза Review. Справочники лежат в `skills/SDD/references/`:
+  - Definition of Done;
+  - чек-листы по безопасности, производительности и тестам;
+  - `diagrams.md` - обязательный раздел схем в спеке (C4, arc42, ISO/IEC/IEEE 42010, UML, DFD с границами доверия; Mermaid; много маленьких схем вместо одной большой);
+  - `bpmn.md` - обязательный раздел бизнес-процессов в BPMN 2.0 (роли, передачи работы, сроки, исключения; рисуется через MCP-сервер `bpmn`, файлы `.bpmn` и `.json` лежат в `docs/bpmn/`).
 - `SDD-planning-and-task-breakdown` - план в `tasks/plan.md` и задачи в `tasks/todo.md`.
 - `SDD-incremental-implementation` - реализация тонкими проверяемыми срезами.
 - `SDD-test-driven-development` - цикл красный - зелёный - рефакторинг.
@@ -19,14 +23,75 @@
 - `sdd-implementer` - выполняет одну одобренную задачу из `tasks/todo.md` по TDD. Независимые задачи можно запускать параллельно, каждую в своём worktree.
 - `sdd-reviewer` - независимое ревью изменения: получает ref, diff, разделы спецификации и критерии приёмки, но не выводы автора. Код не правит.
 
+Что ещё лежит в репозитории:
+
+- `docs/CLAUDE.example.md` - правила для `~/.claude/CLAUDE.md`, по которым работает автор: стиль текста, обязательный `security-audit`, процесс SDD.
+- `extras/humanize-text/` - навык стиля текста, на который ссылаются правила. Это не часть плагина, он ставится отдельно.
+- `spec/` и `docs/bpmn/` - спецификации и BPMN-модели самого плагина: его развивают по тому же процессу.
+
 ## Установка
 
-Плагин лежит в `~/.claude/skills/sdd/` и подхватывается в новой сессии как `sdd@skills-dir`. Чтобы выключить его, выполните `claude plugin disable sdd@skills-dir`, а чтобы удалить, сотрите папку. Пути внутри скиллов и агентов заданы через `${CLAUDE_PLUGIN_ROOT}`, так что папку можно перенести в маркетплейс без правок.
+Нужны Claude Code и Git. Плагин ставится клонированием в папку скиллов: Claude Code сам находит в ней `.claude-plugin/plugin.json` и загружает плагин как `sdd@skills-dir`.
 
-Внешняя зависимость: для раздела бизнес-процессов нужен подключённый MCP-сервер `bpmn` (инструменты `bpmn_format_guide`, `bpmn_render`, `bpmn_import`). В плагин он не входит. Если сервер не подключён, скилл `SDD` останавливается и сообщает об этом, а не рисует процесс другой нотацией.
+Windows (PowerShell):
+
+```powershell
+git clone https://github.com/Likontsev/SDD.git "$HOME\.claude\skills\sdd"
+```
+
+macOS и Linux:
+
+```bash
+git clone https://github.com/Likontsev/SDD.git ~/.claude/skills/sdd
+```
+
+Перезапустите Claude Code и проверьте, что плагин загружен: `claude plugin list` должен показать `sdd@skills-dir` со статусом `loaded`.
+
+### Связанные части
+
+1. **Правила CLAUDE.md.** Допишите содержимое `docs/CLAUDE.example.md` в свой `~/.claude/CLAUDE.md` (если файла нет, скопируйте целиком). Без этих правил Claude не будет сам включать SDD и `security-audit`.
+
+   ```powershell
+   Get-Content "$HOME\.claude\skills\sdd\docs\CLAUDE.example.md" | Add-Content "$HOME\.claude\CLAUDE.md"
+   ```
+
+2. **Навык humanize-text** (по желанию, нужен правилу о стиле текста):
+
+   ```powershell
+   Copy-Item -Recurse "$HOME\.claude\skills\sdd\extras\humanize-text" "$HOME\.claude\skills\humanize-text"
+   ```
+
+3. **MCP-сервер `bpmn`** - нужен для раздела бизнес-процессов в спецификациях. Установите его по README репозитория [Likontsev/BPMN-MCP](https://github.com/Likontsev/BPMN-MCP) (Python 3.11+, Node.js 18+) и зарегистрируйте **под именем `bpmn`**: скилл вызывает инструменты `mcp__bpmn__*`. Пример для Windows, если сервер склонирован в `C:\tools\BPMN-MCP`:
+
+   ```powershell
+   claude mcp add bpmn --scope user -e BPMN_MCP_NODE="C:\Program Files\nodejs\node.exe" -- "C:\tools\BPMN-MCP\.venv\Scripts\python.exe" "C:\tools\BPMN-MCP\server.py"
+   ```
+
+   Без сервера всё остальное работает, но на разделе BPMN скилл `SDD` остановится и попросит его подключить.
+
+## Обновление
+
+```powershell
+git -C "$HOME\.claude\skills\sdd" pull
+```
+
+Изменения подхватываются в новой сессии Claude Code.
+
+## Разработка плагина
+
+Плагин развивается по своему же процессу SDD:
+
+1. Новая возможность начинается с дельта-спецификации `spec/SPEC-<изменение>.md` со `Status: proposed` в отдельной ветке.
+2. Спецификация, план и задачи согласуются по фазам, ревью делает `sdd:sdd-reviewer`.
+3. В pull request поднимите `version` в `.claude-plugin/plugin.json` и допишите строку в `SOURCE.md` скилла, который меняли.
+4. Перед PR проверьте плагин: `claude plugin validate .`
+
+Пути внутри скиллов и агентов задавайте через `${CLAUDE_PLUGIN_ROOT}`, а не абсолютными путями: плагин стоит у каждого в своей папке. Тексты пишутся без длинного тире, только с дефисом «-».
 
 ## Источники и лицензии
 
-- Скиллы `SDD*` и справочники взяты из [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (коммит 8c99fa3, MIT). Что изменено, записано в `SOURCE.md` рядом с каждым скиллом.
-- `security-audit` взят из [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (коммит c1c8a8c, MIT), его лицензия лежит в `skills/security-audit/LICENSE`.
-- Агенты и фаза Review в `SDD` написаны для этого набора.
+- Код и тексты этого репозитория - MIT, см. `LICENSE`.
+- Скиллы `SDD*` и справочники основаны на [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (коммит 8c99fa3, MIT, `LICENSES/addyosmani-agent-skills.txt`). Что изменено, записано в `SOURCE.md` рядом с каждым скиллом.
+- `security-audit` взят из [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (коммит c1c8a8c, MIT), лицензия в `skills/security-audit/LICENSE`.
+- `extras/humanize-text` собран автором по материалам, перечисленным в его `SOURCE.md`; их лицензии (MIT) лежат в `LICENSES/`.
+- Агенты, фаза Review, справочники `diagrams.md` и `bpmn.md` написаны для этого набора.
