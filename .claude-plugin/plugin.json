@@ -1,0 +1,14 @@
+{
+  "$schema": "https://anthropic.com/claude-code/plugin.schema.json",
+  "name": "sdd",
+  "version": "0.3.0",
+  "description": "Spec-driven development: spec, plan, tasks, TDD implementation and mandatory independent review with security-audit",
+  "license": "MIT",
+  "keywords": [
+    "sdd",
+    "spec-driven-development",
+    "tdd",
+    "code-review",
+    "security"
+  ]
+}
