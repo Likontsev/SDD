@@ -1,0 +1,160 @@
+{
+  "process": [
+    {
+      "type": "pool",
+      "id": "sop_pool",
+      "process_id": "sop_preparation",
+      "label": "Подготовка SOP",
+      "lanes": [
+        {
+          "id": "owner",
+          "label": "Владелец процесса"
+        },
+        {
+          "id": "claude",
+          "label": "Claude (скилл SOP)"
+        },
+        {
+          "id": "writer",
+          "label": "sop-writer"
+        }
+      ],
+      "process": [
+        {
+          "type": "startEvent",
+          "id": "sop_requested",
+          "label": "Нужен SOP",
+          "lane_id": "owner"
+        },
+        {
+          "type": "serviceTask",
+          "id": "read_bpmn",
+          "label": "Прочитать BPMN",
+          "lane_id": "claude",
+          "boundary_events": [
+            {
+              "type": "boundaryEvent",
+              "id": "bpmn_unavailable",
+              "label": "Нет сервера bpmn",
+              "eventDefinition": "errorEventDefinition",
+              "cancel_activity": true,
+              "path": [
+                {
+                  "type": "sendTask",
+                  "id": "report_missing",
+                  "label": "Сообщить о сервере",
+                  "lane_id": "claude"
+                },
+                {
+                  "type": "endEvent",
+                  "id": "stopped",
+                  "label": "Остановлено",
+                  "lane_id": "claude"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "serviceTask",
+          "id": "draft_sop",
+          "label": "Написать черновик",
+          "lane_id": "writer"
+        },
+        {
+          "type": "exclusiveGateway",
+          "id": "gaps_gw",
+          "label": "Есть пробелы?",
+          "has_join": false,
+          "lane_id": "claude",
+          "branches": [
+            {
+              "condition": "Да",
+              "path": [
+                {
+                  "type": "userTask",
+                  "id": "answer_questions",
+                  "label": "Ответить на вопросы",
+                  "lane_id": "owner"
+                }
+              ],
+              "next": "draft_sop"
+            },
+            {
+              "condition": "Нет",
+              "path": []
+            }
+          ]
+        },
+        {
+          "type": "scriptTask",
+          "id": "run_check",
+          "label": "Проверить согласованность",
+          "lane_id": "claude"
+        },
+        {
+          "type": "exclusiveGateway",
+          "id": "check_gw",
+          "label": "Проверка пройдена?",
+          "has_join": false,
+          "lane_id": "claude",
+          "branches": [
+            {
+              "condition": "Нет",
+              "path": [
+                {
+                  "type": "serviceTask",
+                  "id": "fix_mismatches",
+                  "label": "Исправить расхождения",
+                  "lane_id": "writer"
+                }
+              ],
+              "next": "run_check"
+            },
+            {
+              "condition": "Да",
+              "path": []
+            }
+          ]
+        },
+        {
+          "type": "userTask",
+          "id": "review_draft",
+          "label": "Проверить черновик",
+          "lane_id": "owner"
+        },
+        {
+          "type": "exclusiveGateway",
+          "id": "approve_gw",
+          "label": "Утверждено?",
+          "has_join": false,
+          "lane_id": "owner",
+          "branches": [
+            {
+              "condition": "Да",
+              "path": [
+                {
+                  "type": "serviceTask",
+                  "id": "set_approved",
+                  "label": "Отметить Approved",
+                  "lane_id": "claude"
+                },
+                {
+                  "type": "endEvent",
+                  "id": "sop_approved",
+                  "label": "SOP утверждён",
+                  "lane_id": "claude"
+                }
+              ]
+            },
+            {
+              "condition": "Нет",
+              "path": [],
+              "next": "draft_sop"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
