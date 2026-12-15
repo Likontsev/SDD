@@ -96,4 +96,4 @@ git -C "$HOME\.claude\skills\sdd" pull
 - Скиллы `SDD*` и справочники основаны на [addyosmani/agent-skills](https://github.com/addyosmani/agent-skills) (коммит 8c99fa3, MIT, `LICENSES/addyosmani-agent-skills.txt`). Что изменено, записано в `SOURCE.md` рядом с каждым скиллом.
 - `security-audit` взят из [cloudflare/security-audit-skill](https://github.com/cloudflare/security-audit-skill) (коммит c1c8a8c, MIT), лицензия в `skills/security-audit/LICENSE`.
 - `extras/humanize-text` собран автором по материалам, перечисленным в его `SOURCE.md`; их лицензии (MIT) лежат в `LICENSES/`.
-- Агенты, фаза Review, справочники `diagrams.md` и `bpmn.md` написаны для этого набора.
+- Агенты, фаза Review, скилл `SOP`, справочники `diagrams.md` и `bpmn.md` написаны для этого набора.

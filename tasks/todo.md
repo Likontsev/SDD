@@ -99,8 +99,8 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 **Estimated scope:** S (1 файл)
 
 ## Checkpoint: Сквозной прогон
-- [ ] Во временной папке-проекте с моделью возврата денег в `docs/bpmn/demo/` скилл создаёт `docs/sop/refund_process.md`: выполняются критерии 2, 3, 5 и 6, `sop-check` возвращает 0
-- [ ] Результат прогона не коммитится, его итог попадает в описание PR
+- [x] Во временной папке-проекте с моделью возврата денег в `docs/bpmn/demo/` скилл создаёт `docs/sop/refund_process.md`: выполняются критерии 2, 3, 5 и 6, `sop-check` возвращает 0
+- [x] Результат прогона не коммитится, его итог попадает в описание PR
 
 ## Phase 3: Встраивание
 
@@ -109,13 +109,13 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 **Description:** Подключить SOP к остальному плагину, не делая его обязательным.
 
 **Acceptance criteria:**
-- [ ] В `skills/SDD/references/bpmn.md` появился абзац: если в процессе есть `userTask` или `manualTask`, по желанию можно сделать SOP через `sdd:SOP`. В `skills/SDD/SKILL.md` по-прежнему восемь обязательных областей (критерий 7).
-- [ ] В шаге 7б `agents/sdd-reviewer.md` одна фраза: если дифф трогает `docs/sop/*.md`, ревьюер запускает `sop-check`, и код 1 считается замечанием required.
-- [ ] В `.claude-plugin/plugin.json` версия 0.4.0. В README в разделе «Состав» добавлены `SOP` и `sop-writer`. В `skills/SDD/SOURCE.md` есть запись от даты изменения.
+- [x] В `skills/SDD/references/bpmn.md` появился абзац: если в процессе есть `userTask` или `manualTask`, по желанию можно сделать SOP через `sdd:SOP`. В `skills/SDD/SKILL.md` по-прежнему восемь обязательных областей (критерий 7).
+- [x] В шаге 7б `agents/sdd-reviewer.md` одна фраза: если дифф трогает `docs/sop/*.md`, ревьюер запускает `sop-check`, и код 1 считается замечанием required.
+- [x] В `.claude-plugin/plugin.json` версия 0.4.0. В README в разделе «Состав» добавлены `SOP` и `sop-writer`. В `skills/SDD/SOURCE.md` есть запись от даты изменения.
 
 **Verification:**
-- [ ] `claude plugin validate .` без ошибок, в списке есть `sdd:SOP` и `sdd:sop-writer` (критерий 1)
-- [ ] `grep -c 'eight core areas' skills/SDD/SKILL.md` не изменился
+- [x] `claude plugin validate .` без ошибок, в списке есть `sdd:SOP` и `sdd:sop-writer` (критерий 1)
+- [x] `grep -c 'eight core areas' skills/SDD/SKILL.md` не изменился
 - [x] `node --test skills/SOP/scripts/` зелёный
 
 **Dependencies:** Task 4
