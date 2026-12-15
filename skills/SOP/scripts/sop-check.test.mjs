@@ -1118,3 +1118,19 @@ test('values of facts and questions never reach the output, unsafe ids are repla
   assert.equal(notArrays.status, 1, notArrays.stderr);
   assert.ok(!`${notArrays.stdout}${notArrays.stderr}`.includes(marker), notArrays.stdout);
 });
+
+test('fact or question id longer than 64 characters is not printed, even when it repeats', () => {
+  const longFact = `F${'1'.repeat(70)}`;
+  const longQuestion = `Q${'1'.repeat(70)}`;
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.facts[2].id = longFact;
+    content.facts[3].id = longFact;
+    content.questions[3].id = longQuestion;
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, [
+    'process.json: facts[2] <id не по шаблону> - id не по шаблону F<n>',
+    'process.json: facts[3] <id не по шаблону> - id не по шаблону F<n>',
+    'process.json: questions[3] <id не по шаблону> - id не по шаблону Q<n>',
+  ]);
+});

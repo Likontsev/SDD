@@ -394,7 +394,8 @@ function contentLines(content, about) {
       if (!object) return line('не объект');
       for (const key of keys) if (!hasKey(item, key)) line(`нет ключа ${key}`);
       if (hasKey(item, 'id')) {
-        if (typeof item.id !== 'string' || !pattern.test(item.id)) line(`id не по шаблону ${prefix}<n>`);
+        // An id longer than the safe pattern allows is never printed, so it does not follow F<n> or Q<n> either.
+        if (!pattern.test(item.id) || safeId(item.id) === UNSAFE_ID) line(`id не по шаблону ${prefix}<n>`);
         else if (seen.has(item.id)) repeated.add(item.id);
         else seen.add(item.id);
       }
