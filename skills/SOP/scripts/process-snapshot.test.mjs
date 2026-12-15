@@ -2,6 +2,7 @@ import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
 import {
   readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync, symlinkSync, lstatSync, chmodSync, readdirSync,
+  linkSync, statSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
@@ -720,6 +721,24 @@ test('process.json that is a dangling symlink is code 2 and its target is not cr
   assertRefused(runCli(sopPath), /символическая ссылка/, 'dangling_target_7f3a', outside);
   assert.ok(!existsSync(target));
   assert.deepEqual(readdirSync(outside), []);
+});
+
+test('process.json that is a hard link to a file elsewhere is replaced, the outside file stays as it was', (t) => {
+  const { sopPath, jsonPath } = exampleCopy();
+  const outside = mkdtempSync(join(tmp, 'outside-'));
+  const target = join(outside, 'hardlinked_target_7f3a.json');
+  const before = Buffer.from('{"facts": [], "questions": [], "owner": "someone else"}\n');
+  writeFileSync(target, before);
+  try {
+    linkSync(target, jsonPath);
+  } catch (error) {
+    return t.skip(`hard links are not available here (${error.code})`);
+  }
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(readFileSync(target).equals(before));
+  assert.equal(statSync(jsonPath).nlink, 1);
+  assert.equal(statSync(target).nlink, 1);
 });
 
 test('process.json that cannot be written is code 2 with a message about the write; no temporary file is left', (t) => {

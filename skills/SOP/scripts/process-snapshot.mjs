@@ -52,6 +52,7 @@ function writeAtomically(path, text) {
   const temp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
   let created = false;
   try {
+    // 'wx' fails if the name already exists, so a link planted at the temporary name is never written through.
     const fd = openSync(temp, 'wx');
     created = true;
     try {
