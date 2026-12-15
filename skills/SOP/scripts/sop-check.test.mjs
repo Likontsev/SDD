@@ -510,3 +510,52 @@ test('unreadable process.json is code 2 even when the SOP has mismatches of its 
   assert.equal(result.lines.length, 1, result.lines.join('\n'));
   assert.match(result.lines[0], /refund_process\.process\.json/);
 });
+
+test('process.json with another process_id lags behind the SOP (code 1)', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.process_id = 'other_process'; })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json отстаёт от SOP: process_id']);
+});
+
+test('process.json with another bpmn path lags behind the SOP (code 1)', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.bpmn = '../old/refund_process.json'; })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json отстаёт от SOP: bpmn']);
+});
+
+test('process.json with an old bpmn_sha256 lags behind the SOP (code 1)', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.bpmn_sha256 = '0'.repeat(64); })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json отстаёт от SOP: bpmn_sha256']);
+});
+
+test('bpmn_sha256 of process.json is compared case-insensitively', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.bpmn_sha256 = content.bpmn_sha256.toUpperCase();
+  })));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('missing or non-string keys of process.json lag behind the SOP, one line per key', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    delete content.process_id;
+    content.bpmn = ['refund_process.json'];
+    content.bpmn_sha256 = 42;
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, [
+    'process.json отстаёт от SOP: process_id',
+    'process.json отстаёт от SOP: bpmn',
+    'process.json отстаёт от SOP: bpmn_sha256',
+  ]);
+});
+
+test('process.json lines come after the SOP lines of the same run', () => {
+  const sop = broken('### escalate - Эскалировать руководителю\n', '');
+  const companion = companionWith((content) => { content.process_id = 'other_process'; });
+  const run = runCli(companionDir(companion, { sop }));
+  assert.equal(run.status, 1, run.stderr);
+  const lines = run.stdout.trim().split('\n');
+  assert.match(lines[0], /раздел 8[^\n]*\bescalate\b/);
+  assert.equal(lines.at(-1), 'process.json отстаёт от SOP: process_id');
+});

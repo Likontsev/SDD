@@ -261,9 +261,10 @@ export function processJsonPath(sopPath) {
   return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
 }
 
-// Checks the process.json companion of a SOP. Returns { code, lines, warnings }.
+// Checks the process.json companion of a SOP against its front matter (meta).
+// Returns { code, lines, warnings }.
 // Messages name the path, key names, part names and ids only, never values from the file.
-function checkCompanion(path) {
+function checkCompanion(path, meta) {
   if (!existsSync(path)) {
     return { code: 0, lines: [], warnings: [`предупреждение: нет ${path}, снимок, факты и вопросы не проверены`] };
   }
@@ -279,7 +280,12 @@ function checkCompanion(path) {
   }
   if (!content || typeof content !== 'object' || Array.isArray(content)) return fail(`${path}: ожидается объект JSON`);
   if (content.format !== PROCESS_FORMAT) return fail(`${path}: неизвестный format, ожидается ${PROCESS_FORMAT}`);
-  return { code: 0, lines: [], warnings: [] };
+  const lines = [];
+  const same = (key) => typeof content[key] === 'string' && (key === 'bpmn_sha256'
+    ? content[key].toLowerCase() === meta[key].toLowerCase()
+    : content[key] === meta[key]);
+  for (const key of REQUIRED_KEYS) if (!same(key)) lines.push(`process.json отстаёт от SOP: ${key}`);
+  return { code: lines.length ? 1 : 0, lines, warnings: [] };
 }
 
 // Reads the SOP and the model it points to (path relative to the SOP file).
@@ -297,7 +303,7 @@ export function checkFile(sopPath) {
   if (modelFile.problem) return fail(`модель: ${modelFile.problem} (ключ bpmn в front matter ${sopPath})`);
   const result = checkText(sopFile.text, modelFile.text);
   if (result.code === 2) return result;
-  const companion = checkCompanion(processJsonPath(sopPath));
+  const companion = checkCompanion(processJsonPath(sopPath), sop.meta);
   if (companion.code === 2) return { ...companion, warnings: result.warnings };
   const lines = [...result.lines, ...companion.lines];
   return { code: lines.length ? 1 : 0, lines, warnings: [...result.warnings, ...companion.warnings] };
