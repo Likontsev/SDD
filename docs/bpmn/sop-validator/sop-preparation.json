@@ -157,7 +157,7 @@
               "next": "fix_mismatches"
             },
             {
-              "condition": "Агент остановлен или 3 исправления",
+              "condition": "Агент остановлен, строка к проверяющему или 3 исправления",
               "path": [],
               "next": "report_check_failure"
             },

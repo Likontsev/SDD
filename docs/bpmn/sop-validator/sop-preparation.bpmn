@@ -162,8 +162,8 @@
     <sequenceFlow id="meaning_gw-fix_mismatches" name="Да" sourceRef="meaning_gw" targetRef="fix_mismatches-merge">
       <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="meaning_gw-report_check_failure" name="Агент остановлен или 3 исправления" sourceRef="meaning_gw" targetRef="report_check_failure-merge">
-      <conditionExpression xsi:type="tFormalExpression">Агент остановлен или 3 исправления</conditionExpression>
+    <sequenceFlow id="meaning_gw-report_check_failure" name="Агент остановлен, строка к проверяющему или 3 исправления" sourceRef="meaning_gw" targetRef="report_check_failure-merge">
+      <conditionExpression xsi:type="tFormalExpression">Агент остановлен, строка к проверяющему или 3 исправления</conditionExpression>
     </sequenceFlow>
     <sequenceFlow id="review_draft-approve_gw" sourceRef="review_draft" targetRef="approve_gw" />
     <sequenceFlow id="set_approved-sop_approved" sourceRef="set_approved" targetRef="sop_approved" />
@@ -405,7 +405,7 @@
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-report_check_failure" bpmnElement="meaning_gw-report_check_failure">
         <di:waypoint x="2097" y="836" /><di:waypoint x="2097" y="818" /><di:waypoint x="2050" y="818" /><di:waypoint x="2050" y="1006" /><di:waypoint x="2247" y="1006" /><bpmndi:BPMNLabel>
-          <dc:Bounds x="2033" y="758" width="81" height="56" />
+          <dc:Bounds x="2029.5" y="730" width="88" height="84" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-review_draft" bpmnElement="meaning_gw-review_draft">

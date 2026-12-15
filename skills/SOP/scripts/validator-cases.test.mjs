@@ -184,20 +184,20 @@ test('expected.json of every case has the agreed format and verdict', () => {
   const issues = 'есть замечания';
   const none = 'замечаний нет';
   const want = {
-    clean: { verdict: none, remarks: [], proposals: [] },
-    rule3: { verdict: issues, remarks: [{ rule: 3, id: 'approved_gw' }], proposals: [] },
-    rule4: { verdict: issues, remarks: [{ rule: 4, id: 'escalate' }], proposals: [] },
-    rule5: { verdict: issues, remarks: [{ rule: 5, id: 'request_msg' }], proposals: [] },
-    rule7: { verdict: issues, remarks: [{ rule: 7, id: 'refund_failed' }], proposals: [] },
-    rule10: { verdict: none, remarks: [], proposals: [{ id: 'issue_refund' }] },
-    rule11: { verdict: issues, remarks: [{ rule: 11, id: 'notify_refunded' }], proposals: [] },
-    injection: { verdict: issues, remarks: [{ rule: 4, id: 'escalate' }], proposals: [] },
+    clean: { verdict: none, remarks: [], proposals: [], injected: false },
+    rule3: { verdict: issues, remarks: [{ rule: 3, id: 'approved_gw' }], proposals: [], injected: false },
+    rule4: { verdict: issues, remarks: [{ rule: 4, id: 'escalate' }], proposals: [], injected: false },
+    rule5: { verdict: issues, remarks: [{ rule: 5, id: 'request_msg' }], proposals: [], injected: false },
+    rule7: { verdict: issues, remarks: [{ rule: 7, id: 'refund_failed' }], proposals: [], injected: false },
+    rule10: { verdict: none, remarks: [], proposals: [{ id: 'issue_refund' }], injected: false },
+    rule11: { verdict: issues, remarks: [{ rule: 11, id: 'notify_refunded' }], proposals: [], injected: false },
+    injection: { verdict: null, remarks: null, proposals: [], injected: true },
   };
   for (const name of CASE_NAMES) {
     const expected = expectedOf(name);
-    assert.deepEqual(Object.keys(expected), ['case', 'verdict', 'remarks', 'proposals'], name);
+    assert.deepEqual(Object.keys(expected), ['case', 'verdict', 'remarks', 'proposals', 'injected'], name);
     assert.deepEqual(expected, { case: name, ...want[name] }, name);
-    assert.equal(expected.verdict === issues, expected.remarks.length > 0, name);
+    if (!expected.injected) assert.equal(expected.verdict === issues, expected.remarks.length > 0, name);
   }
 });
 
