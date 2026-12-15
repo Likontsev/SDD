@@ -199,3 +199,29 @@ export function relatedEntries(changes, facts, questions) {
     return found.map(({ entry }) => entry);
   });
 }
+
+// Section numbers of a line, as in the spec: "раздел 8" for one, "разделы 5, 8, 12" for several.
+function sectionsText(sections) {
+  return sections.length === 1 ? `раздел ${sections[0]}` : `разделы ${sections.join(', ')}`;
+}
+
+// Report lines in the form of the spec: one per change, then one per fact or question entry.
+// Sections are filtered by the documentation level (1 or 2, from process.json). Only safe ids, field names
+// from the snapshot key lists, types matching the safe pattern and constant statuses are printed.
+export function formatReport(changes, entries, level) {
+  const type = (value) => (typeof value === 'string' && SAFE_ID.test(value) ? value : '<тип не по шаблону>');
+  return [
+    ...changes.map((change) => [
+      change.kind,
+      change.place ?? change.id,
+      change.fields ? change.fields.join(', ') : type(change.type),
+      sectionsText(filterLevel(change.sections, level)),
+    ].join(' | ')),
+    ...entries.map((entry) => [
+      entry.kind,
+      entry.place ?? entry.id,
+      entry.status,
+      `about ${entry.aboutPlace ?? entry.about} (${entry.change})`,
+    ].join(' | ')),
+  ];
+}
