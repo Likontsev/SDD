@@ -329,6 +329,13 @@ test('fence indented by up to three spaces is still a fence', () => {
   assert.equal(result.code, 0, result.lines.join('\n'));
 });
 
+test('four-space indent is not a fence, so the heading under it is parsed', () => {
+  const sop = broken('### notify_rejected - ', '    ```\n### ghost_task - Призрак\n    ```\n\n### notify_rejected - ');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 1);
+  assert.match(result.lines.join('\n'), /ghost_task/);
+});
+
 test('bpmn path without the .json suffix is refused (code 2)', () => {
   const dir = mkdtempSync(join(tmp, 'env-'));
   writeFileSync(join(dir, '.env'), exampleModel);

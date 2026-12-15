@@ -130,6 +130,6 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 **Estimated scope:** M (5 файлов, правки по 1-5 строк)
 
 ## Checkpoint: Готово
-- [ ] Все 8 критериев спецификации выполнены, Definition of Done соблюдён
-- [ ] Ревью `sdd:sdd-reviewer` на ref последнего коммита: Critical и required закрыты
+- [x] Все 8 критериев спецификации выполнены, Definition of Done соблюдён
+- [x] Ревью `sdd:sdd-reviewer` на ref последнего коммита: Critical и required закрыты
 - [ ] PR в `main` с итогом ревью, решение о слиянии за человеком
