@@ -860,3 +860,53 @@ test('repeated fact or question id is reported once with the id (code 1)', () =>
   assert.equal(result.code, 1, result.lines.join('\n'));
   assert.deepEqual(result.lines, ['process.json: F2 - id повторяется', 'process.json: Q4 - id повторяется']);
 });
+
+const FACT_KINDS = ['role', 'responsibility', 'start_condition', 'input', 'output', 'rule', 'decision_criteria',
+  'exception', 'sla', 'control', 'document', 'system', 'term', 'data'];
+
+test('fact of each of the 14 kinds passes', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.facts = FACT_KINDS.map((kind, index) => ({
+      id: `F${index + 1}`, about: 'process', kind, value: 'v', status: 'проверить', source: 's',
+    }));
+  })));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('fact kind that is not one of the 14 values is reported with the fact id (code 1)', () => {
+  for (const kind of ['deadline', 'SLA', 'sla ', 42, null]) {
+    const result = checkFile(companionDir(companionWith((content) => { content.facts[2].kind = kind; })));
+    assert.equal(result.code, 1, `${kind}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: F3 - kind не из перечисления']);
+  }
+});
+
+test('fact status that is not владелец or проверить is reported with the fact id (code 1)', () => {
+  for (const status of ['owner', 'Владелец', 'проверено', 'answered', null]) {
+    const result = checkFile(companionDir(companionWith((content) => { content.facts[2].status = status; })));
+    assert.equal(result.code, 1, `${status}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: F3 - status не из перечисления']);
+  }
+});
+
+// The example with Q4 answered and F3 taken from that answer.
+function ownerFact(source) {
+  return companionWith((content) => {
+    Object.assign(content.questions[3], { status: 'answered', answer: 'a', date: '2026-12-16' });
+    Object.assign(content.questions[4], { status: 'skipped', answer: 'не знаю', date: '2026-12-16' });
+    Object.assign(content.facts[2], { status: 'владелец', source });
+  });
+}
+
+test('fact владелец whose source is an answered question passes', () => {
+  const result = checkFile(companionDir(ownerFact('Q4')));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('fact владелец whose source is not an answered question is reported with the fact id (code 1)', () => {
+  for (const source of ['Q1', 'Q5', 'Q99', 'F3', 4, null, `Q4\nLEAK`]) {
+    const result = checkFile(companionDir(ownerFact(source)));
+    assert.equal(result.code, 1, `${source}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: F3 - source не ссылается на вопрос со статусом answered']);
+  }
+});

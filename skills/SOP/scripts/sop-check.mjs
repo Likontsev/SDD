@@ -29,6 +29,9 @@ const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const UNSAFE_ID = '<id не по шаблону>';
 const FACT_KEYS = ['id', 'about', 'kind', 'value', 'status', 'source'];
 const QUESTION_KEYS = ['id', 'block', 'about', 'text', 'closes', 'status'];
+const FACT_KINDS = new Set(['role', 'responsibility', 'start_condition', 'input', 'output', 'rule', 'decision_criteria',
+  'exception', 'sla', 'control', 'document', 'system', 'term', 'data']);
+const FACT_STATUSES = new Set(['владелец', 'проверить']);
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -325,11 +328,22 @@ function contentLines(content) {
   const lines = [];
   if (!hasKey(content, 'level')) lines.push('process.json: нет ключа level');
   else if (content.level !== 1 && content.level !== 2) lines.push('process.json: level не 1 и не 2');
+  const answered = new Set((Array.isArray(content.questions) ? content.questions : [])
+    .filter((question) => question?.status === 'answered' && typeof question.id === 'string')
+    .map((question) => question.id));
+  // Each rule runs only when its key is present: a missing key is already one line.
+  const checkFact = (fact, line) => {
+    if (hasKey(fact, 'kind') && !FACT_KINDS.has(fact.kind)) line('kind не из перечисления');
+    if (hasKey(fact, 'status') && !FACT_STATUSES.has(fact.status)) line('status не из перечисления');
+    if (fact.status === 'владелец' && hasKey(fact, 'source') && !answered.has(fact.source)) {
+      line('source не ссылается на вопрос со статусом answered');
+    }
+  };
   const lists = [
-    { name: 'facts', prefix: 'F', keys: FACT_KEYS },
-    { name: 'questions', prefix: 'Q', keys: QUESTION_KEYS },
+    { name: 'facts', prefix: 'F', keys: FACT_KEYS, check: checkFact },
+    { name: 'questions', prefix: 'Q', keys: QUESTION_KEYS, check: () => {} },
   ];
-  for (const { name, prefix, keys } of lists) {
+  for (const { name, prefix, keys, check } of lists) {
     const items = content[name];
     if (!Array.isArray(items)) {
       lines.push(`process.json: ${name} не массив`);
@@ -345,10 +359,12 @@ function contentLines(content) {
       const line = (problem) => lines.push(`process.json: ${label} - ${problem}`);
       if (!object) return line('не объект');
       for (const key of keys) if (!hasKey(item, key)) line(`нет ключа ${key}`);
-      if (!hasKey(item, 'id')) return;
-      if (typeof item.id !== 'string' || !pattern.test(item.id)) line(`id не по шаблону ${prefix}<n>`);
-      else if (seen.has(item.id)) repeated.add(item.id);
-      else seen.add(item.id);
+      if (hasKey(item, 'id')) {
+        if (typeof item.id !== 'string' || !pattern.test(item.id)) line(`id не по шаблону ${prefix}<n>`);
+        else if (seen.has(item.id)) repeated.add(item.id);
+        else seen.add(item.id);
+      }
+      check(item, line);
     });
     for (const id of repeated) lines.push(`process.json: ${id} - id повторяется`);
   }
