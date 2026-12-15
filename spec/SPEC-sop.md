@@ -1,8 +1,10 @@
-# Spec Delta: SOP по BPMN - V1.1
+# Spec Delta: SOP по BPMN - V1.2
 
 Status: implemented
 
 V1.1 = V1 и дельта [`SPEC-process-spec.md`](SPEC-process-spec.md) (спутник SOP `<имя SOP>.process.json`, плагин 0.5.0). Что она изменила, сказано в разделе «Спутник SOP (V1.1)».
+
+V1.2 = V1.1 и дельта [`SPEC-sop-validator.md`](SPEC-sop-validator.md) (агент `sop-validator` проверяет смысл SOP, плагин 0.6.0). Что она изменила, сказано в разделе «Смысловая проверка (V1.2)».
 
 ## Objective
 
@@ -118,6 +120,7 @@ sequenceDiagram
   participant S as скилл SOP
   participant W as sop-writer
   participant C as sop-check
+  participant V as sop-validator
   O->>S: нужен SOP для процесса
   alt есть только чужой .bpmn
     S->>S: bpmn_import, с согласия сохранить ИМЯ.json рядом
@@ -136,13 +139,17 @@ sequenceDiagram
   alt есть расхождения
     C-->>S: код 1, список BPMN-id
     S->>W: исправить расхождения, затем проверить снова
-  else код 0, но смысловая проверка нашла расхождение
+  else код 0, sop-validator вернул «есть замечания»
+    S->>V: SOP, модель, process_id
+    V-->>S: замечания по правилам 3, 4, 5, 7, 11
     S->>W: исправить по замечаниям проверки, затем проверить снова
-  else ошибка входа, нет пула или третье исправление подряд
+  else ошибка входа, нет пула, «правило -» или ответ агента не по формату, третье исправление подряд
     C-->>S: код 2, нет пула или снова расхождения
     S-->>O: вывод проверки, остановка (check_stopped)
   else проверка пройдена
     C-->>S: код 0
+    S->>V: SOP, модель, process_id
+    V-->>S: замечаний нет, спорное, предложения по модели
   end
   S->>O: черновик, вопросы, предположения
   O-->>S: утверждаю
@@ -155,7 +162,7 @@ sequenceDiagram
 
 | Процесс | Запуск | Исходы | Участники | Файлы |
 |---|---|---|---|---|
-| Подготовка SOP | Нужен SOP | SOP утверждён, Остановлено, Остановлено на проверке | Владелец процесса; Claude (скилл SOP), sop-writer | [bpmn](../docs/bpmn/sop/sop-preparation.bpmn), [json](../docs/bpmn/sop/sop-preparation.json) |
+| Подготовка SOP | Нужен SOP | SOP утверждён, Остановлено, Остановлено на проверке | Владелец процесса; Claude (скилл SOP), sop-writer, sop-validator | [bpmn](../docs/bpmn/sop/sop-preparation.bpmn), [json](../docs/bpmn/sop/sop-preparation.json) |
 
 ### Подготовка SOP
 
@@ -168,10 +175,12 @@ sequenceDiagram
 | `bpmn_unavailable` / `report_missing` / `stopped` | error boundary «Нет модели .json», sendTask, конец | Claude | `skills/SOP/SKILL.md`, правило остановки | - |
 | `draft_sop` | serviceTask «Написать черновик» | sop-writer | `agents/sop-writer.md` (факты и вопросы в `process.json`), затем `skills/SOP/scripts/process-snapshot.mjs` | 2, 3; process-spec 2, 6 |
 | `gaps_gw` / `answer_questions` | развилка и userTask | Claude / Владелец | `skills/SOP/SKILL.md`, открытые вопросы из `process.json` блоками, агенту только новые ответы по id | 5; process-spec 6 |
-| `run_check` | scriptTask «Проверить согласованность» | Claude | `skills/SOP/scripts/sop-check.mjs` (SOP, ключи и снимок `process.json`, правила фактов и вопросов), смысловая проверка по чек-листу в `skills/SOP/SKILL.md` | 4; process-spec 3, 4, 5 |
-| `check_gw` / `fix_mismatches` | развилка и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода, порядок разбора строк кода 1, смысловые замечания), `agents/sop-writer.md` (режим исправления), затем `process-snapshot.mjs` | 4; process-spec 4 |
-| `report_check_failure` / `check_stopped` | sendTask «Показать вывод проверки», конец | Claude | `skills/SOP/SKILL.md`, код 2, «нет пула» и предел трёх исправлений | 4 |
-| `review_draft` | userTask «Проверить черновик» | Владелец | `skills/SOP/SKILL.md`, показ черновика и `Review` | 6 |
+| `run_check` | scriptTask «Проверить согласованность» | Claude | `skills/SOP/scripts/sop-check.mjs` (SOP, ключи и снимок `process.json`, правила фактов и вопросов), решение по коду выхода в `skills/SOP/SKILL.md` | 4; process-spec 3, 4, 5 |
+| `check_gw` / `fix_mismatches` | развилка «Скрипт прошёл?» и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода, порядок разбора строк кода 1), `agents/sop-writer.md` (режим исправления по выводу скрипта и замечаниям `sop-validator`), затем `process-snapshot.mjs` | 4; process-spec 4; sop-validator 6 |
+| `check_meaning` | serviceTask «Проверить смысл» | sop-validator | `agents/sop-validator.md` (только чтение, правила 3, 4, 5, 7, 10, 11), вызов в `skills/SOP/SKILL.md` после каждого кода 0 | sop-validator 1-4 |
+| `meaning_gw` | развилка «Есть замечания по смыслу?» | Claude | `skills/SOP/SKILL.md`: формат ответа, строка «правило -», поле «Итог», общий предел трёх исправлений | sop-validator 4, 6 |
+| `report_check_failure` / `check_stopped` | sendTask «Показать вывод проверки», конец | Claude | `skills/SOP/SKILL.md`, код 2, «нет пула», предел трёх исправлений, ответ `sop-validator` «остановлено», не по формату или с «правило -» | 4; sop-validator 4, 6 |
+| `review_draft` | userTask «Проверить черновик» | Владелец | `skills/SOP/SKILL.md`, показ черновика после кода 0 и «замечаний нет», спорное и предложения `sop-validator`, `Review` | 6; sop-validator 6 |
 | `approve_gw` / `set_approved` / `sop_approved` | развилка, serviceTask, конец | Владелец / Claude | `skills/SOP/SKILL.md`, смена статуса | 6 |
 
 ## Out of Scope (Deferred)
@@ -181,7 +190,8 @@ sequenceDiagram
 - Матрица RACI.
 - Синхронизация в обе стороны и анализ влияния изменений сверх проверки хэша, включая предложения править модель по итогам SOP.
 - Объекты и хранилища данных из чужих `.bpmn`: `bpmn_import` их не читает.
-- Отдельный агент-валидатор (модуль `sop-validator`). Модель процесса в YAML не нужна: в V1.1 её место занял спутник `process.json` в JSON.
+- Модель процесса в YAML не нужна: в V1.1 её место занял спутник `process.json` в JSON.
+- Что отложено по модулю `sop-validator`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-sop-validator.md`](SPEC-sop-validator.md).
 - Что ещё отложено по модулю `process-spec`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-process-spec.md`](SPEC-process-spec.md).
 - Отложено по ревью V1 (не блокирует слияние):
   - ограничить путь `bpmn` корнем репозитория и не идти по символическим ссылкам: сейчас через `..` можно указать любой `.json`, и в выводе окажутся его `type` и `id`;
@@ -198,6 +208,13 @@ sequenceDiagram
 - Факты `F<n>` (статус `владелец` или `проверить`) и вопросы `Q<n>` (`open`, `answered`, `skipped`) ведёт агент `sop-writer`. Номера постоянные, вопросы не удаляются. Метки `[владелец]`, `[проверить]` и «Не определено» в тексте SOP согласованы с файлом.
 - `sop-check` дополнительно проверяет, что ключи и снимок `process.json` совпадают с SOP и моделью, и правила фактов и вопросов. Без файла выдаётся предупреждение, а SOP V1 проверяется как раньше.
 - Скилл передаёт агенту только новые ответы по id вопроса, после каждого вызова агента запускает `process-snapshot`, а код 1 `sop-check` разбирает в порядке: предел трёх исправлений, «нет пула», «SOP устарел», ключи скрипта, остальное.
+
+## Смысловая проверка (V1.2)
+
+- После каждого кода 0 от `sop-check` скилл заново вызывает агента `sdd:sop-validator` (шаг `check_meaning`). Агент только читает SOP, модель и `process.json` и проверяет правила 3, 4, 5, 7, 10 и новое правило 11: метки `[владелец]`, `[проверить]` и «Не определено» совпадают с фактами и вопросами `process.json`, а у каждого факта есть утверждение с его меткой. Правило 10 после кода 0 даёт только предложения по модели.
+- Ответ агента - блок постоянного формата: «Итог», «Замечания», «Спорное», «Предложения по модели», «Причина остановки». Скилл решает `meaning_gw` по первому подошедшему правилу: ответ не по формату или строка «правило -» (в файлах нашлась строка, обращённая к проверяющему) - `report_check_failure` при любом итоге; «остановлено» или третье исправление подряд - тоже; «есть замечания» - `fix_mismatches`, строки замечаний дословно писателю; «замечаний нет» - `review_draft`, где человек видит спорное и предложения.
+- Итог ответа со строкой «правило -» недостоверен: при калибровке агент сообщал о такой строке всегда, но соседнее расхождение пропустил в 9 прогонах из 10. Поэтому защищает скилл, а не агент.
+- Чек-лист шаблона называет `sop-validator` и содержит правило 11. Случаи для калибровки агента собирает `skills/SOP/scripts/validator-cases.mjs`.
 
 ## Decisions
 

@@ -1,6 +1,6 @@
 # Spec Delta: агент-валидатор SOP - V2, модуль `sop-validator`
 
-Status: proposed
+Status: implemented
 
 ## Objective
 

@@ -166,5 +166,5 @@
 ## Checkpoint: Complete
 - [ ] Все 9 критериев спецификации выполнены, Definition of Done соблюдён
 - [ ] Ревью `sdd:sdd-reviewer`, Critical и required закрыты, калибровка повторена на итоговом тексте агента
-- [ ] Итог внесён в `spec/SPEC-sop.md`, дельта получает `Status: implemented`
+- [x] Итог внесён в `spec/SPEC-sop.md`, дельта получает `Status: implemented`
 - [ ] Push в `main` с согласия пользователя после проверки на секреты и личную почту
