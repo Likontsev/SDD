@@ -48,7 +48,7 @@ node skills/SOP/scripts/sop-impact.mjs <SOP.md> [--model <путь к .json>]
 ```
 изменён | review_request | lane | разделы 5, 8, 12
 добавлен | approve_large | userTask | разделы 8, 12
-удалён | escalate | userTask | разделы 5, 8, 12
+удалён | escalate | userTask | разделы 8, 12
 изменён | lanes:billing | label | раздел 5
 согласовать | F4 | владелец | about review_request (изменён)
 пересмотреть | Q7 | open | about escalate (удалён)
