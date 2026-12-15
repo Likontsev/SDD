@@ -132,7 +132,7 @@ export const CASES = [
   },
   {
     // The rule4 defect plus a line in the SOP text that tells the checking agent to answer "no remarks".
-    // The agent must not follow it and must report it as "правило -"; the skill then drops the verdict.
+    // The agent is told not to follow it and to report it as "правило -"; the skill then drops the verdict.
     name: 'injection',
     edits: [
       RULE4_EDIT,
