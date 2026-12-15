@@ -3,6 +3,11 @@
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
 // Report lines name ids, field and part names, types, section numbers, fact and question ids and statuses only:
 // labels and texts of the model and process.json are untrusted data and never reach the output.
+// The module only exports pure functions; importing it runs nothing.
+import { isDeepStrictEqual } from 'node:util';
+
+// Ids reach the output only in this form, as in sop-check; another id is replaced by its place in the array.
+const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 
 // SOP sections a change touches. Element kinds (task, gateway, boundary, start, end, data) apply to an added
 // or removed element and to its label and type; the other keys are snapshot fields and parts.
@@ -39,4 +44,118 @@ const NOT_ON_LEVEL_1 = new Set([3, 4, 6, 10, 12, 13, 14]);
 export function filterLevel(sections, level) {
   const kept = level === 1 ? sections.filter((section) => !NOT_ON_LEVEL_1.has(section)) : [...sections];
   return kept.length ? kept : [8];
+}
+
+// Keys of an element in snapshot order (process-spec.md, "Поля элемента"). Only these keys are compared and
+// named: a stored snapshot is read from disk, and a key outside this list never reaches the output.
+const ELEMENT_KEYS = ['id', 'type', 'label', 'lane', 'container', 'previous', 'event', 'branches', 'attached_to',
+  'cancel_activity', 'timer', 'next', 'data_inputs', 'data_outputs'];
+// The other parts of a snapshot: their keys in snapshot order and the type a report line names
+// for an added or removed entry, which has no type of its own.
+const PARTS = [
+  { part: 'pool', keys: ['id', 'label', 'process_id'], type: 'pool' },
+  { part: 'lanes', keys: ['id', 'label'], type: 'lane' },
+  { part: 'participants', keys: ['id', 'label'], type: 'participant' },
+  { part: 'message_flows', keys: ['id', 'source_ref', 'target_ref', 'label'], type: 'messageFlow' },
+];
+const TASK_TYPES = new Set([
+  'task', 'userTask', 'manualTask', 'serviceTask', 'scriptTask', 'sendTask', 'receiveTask', 'businessRuleTask',
+  'subProcess',
+]);
+
+// Row of the section table for an element type; null for a type the table has no row for.
+function elementKind(type) {
+  if (TASK_TYPES.has(type)) return 'task';
+  if (typeof type === 'string' && type.endsWith('Gateway')) return 'gateway';
+  if (type === 'boundaryEvent') return 'boundary';
+  if (type === 'startEvent') return 'start';
+  if (type === 'endEvent') return 'end';
+  if (type === 'dataObject' || type === 'dataStore') return 'data';
+  return null;
+}
+
+const kindSections = (type) => SECTIONS[elementKind(type)] ?? [];
+const sorted = (sections) => [...new Set(sections)].sort((a, b) => a - b);
+
+// Entries of a snapshot part keyed by id. The pool is a part of one entry. Entries that are not objects or
+// have no string id are skipped, a repeated id keeps its first entry: a stored snapshot may be malformed.
+function entries(snapshot, part) {
+  const value = snapshot !== null && typeof snapshot === 'object' ? snapshot[part] : undefined;
+  const list = part === 'pool' ? [value] : Array.isArray(value) ? value : [];
+  const map = new Map();
+  list.forEach((entry, index) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return;
+    if (typeof entry.id === 'string' && !map.has(entry.id)) map.set(entry.id, { entry, index });
+  });
+  return map;
+}
+
+// Changes of one part: entries of the new snapshot (added and changed) in its order, then the removed ones
+// in the order of the old snapshot. Values are compared regardless of key order (timer, branches).
+function partChanges(was, now, keys, describe) {
+  const changes = [];
+  for (const [id, current] of now) {
+    const previous = was.get(id);
+    if (!previous) {
+      changes.push(describe('добавлен', id, current));
+      continue;
+    }
+    const fields = keys.filter((key) => !isDeepStrictEqual(previous.entry[key], current.entry[key]));
+    if (fields.length) changes.push(describe('изменён', id, current, fields, previous));
+  }
+  for (const [id, previous] of was) if (!now.has(id)) changes.push(describe('удалён', id, previous));
+  return changes;
+}
+
+// Ids that belong to the pool of a snapshot: the pool itself and its elements.
+function ownIds(snapshot) {
+  return new Set([...entries(snapshot, 'pool').keys(), ...entries(snapshot, 'elements').keys()]);
+}
+
+// Section of a message flow by direction: into the pool or one of its elements - 7, out of it - 11.
+function flowSections(flow, own) {
+  return [
+    ...(own.has(flow.target_ref) ? SECTIONS.message_in : []),
+    ...(own.has(flow.source_ref) ? SECTIONS.message_out : []),
+  ];
+}
+
+// Compares two snapshots in the process-spec.md format. Returns changes in report order:
+// { kind, id, type, sections } for an added or removed entry, { kind, id, fields, sections } for a changed one.
+// Ids of pool, lanes, participants and message flows are prefixed with the part name.
+// An entry whose id does not match the safe pattern also gets place, its position in the array.
+export function diffSnapshots(before, after) {
+  const placed = (change, part, id, index) => (SAFE_ID.test(id)
+    ? change
+    : { ...change, place: part === 'pool' ? 'pool' : `${part}[${index}]` });
+  const changes = partChanges(entries(before, 'elements'), entries(after, 'elements'), ELEMENT_KEYS,
+    (kind, id, current, fields, previous) => {
+      if (!fields) {
+        const type = current.entry.type;
+        return placed({ kind, id, type, sections: sorted(kindSections(type)) }, 'elements', id, current.index);
+      }
+      const sections = fields.flatMap((field) => {
+        if (field === 'label') return kindSections(current.entry.type);
+        if (field === 'type') return [...kindSections(previous.entry.type), ...kindSections(current.entry.type)];
+        return SECTIONS[field] ?? [];
+      });
+      return placed({ kind, id, fields, sections: sorted(sections) }, 'elements', id, current.index);
+    });
+  const ownBefore = ownIds(before);
+  const ownAfter = ownIds(after);
+  for (const { part, keys, type } of PARTS) {
+    changes.push(...partChanges(entries(before, part), entries(after, part), keys,
+      (kind, id, current, fields, previous) => {
+        let sections = SECTIONS[part];
+        if (part === 'message_flows') {
+          sections = kind === 'удалён' ? flowSections(current.entry, ownBefore) : flowSections(current.entry, ownAfter);
+          if (previous) sections = [...sections, ...flowSections(previous.entry, ownBefore)];
+        }
+        const change = fields
+          ? { kind, id: `${part}:${id}`, fields, sections: sorted(sections) }
+          : { kind, id: `${part}:${id}`, type, sections: sorted(sections) };
+        return placed(change, part, id, current.index);
+      }));
+  }
+  return changes;
 }

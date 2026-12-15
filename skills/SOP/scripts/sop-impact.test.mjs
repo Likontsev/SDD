@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSnapshot } from './sop-check.mjs';
-import { SECTIONS, filterLevel } from './sop-impact.mjs';
+import { SECTIONS, filterLevel, diffSnapshots } from './sop-impact.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const exampleDir = join(here, '..', 'references', 'example');
@@ -36,4 +36,224 @@ test('nothing left after the level filter gives section 8', () => {
   assert.deepEqual(filterLevel([10, 12], 1), [8]);
   assert.deepEqual(filterLevel([6], 1), [8]);
   assert.deepEqual(filterLevel([], 2), [8]);
+});
+
+// Snapshot of a copy of the example model after one edit made in memory.
+function snapshotAfter(edit) {
+  const model = JSON.parse(exampleModel);
+  edit(model);
+  return buildSnapshot(model, 'refund_process');
+}
+
+// The node with the given id anywhere in the model: pools, sequences, branches and boundary event paths.
+function node(model, id) {
+  const visit = (nodes = []) => {
+    for (const each of nodes) {
+      if (each === null || typeof each !== 'object') continue;
+      if (each.id === id) return each;
+      const found = visit(each.process)
+        ?? visit((each.branches ?? []).flatMap((branch) => (Array.isArray(branch) ? branch : branch.path ?? [])))
+        ?? visit((each.boundary_events ?? []).flatMap((boundary) => [boundary, ...(boundary.path ?? [])]));
+      if (found) return found;
+    }
+    return undefined;
+  };
+  return visit(model.process);
+}
+
+const base = buildSnapshot(JSON.parse(exampleModel), 'refund_process');
+
+test('diff: equal snapshots give no changes', () => {
+  assert.deepEqual(diffSnapshots(base, buildSnapshot(JSON.parse(exampleModel), 'refund_process')), []);
+});
+
+test('diff: another key order inside timer and branches gives no changes', () => {
+  const reordered = structuredClone(base);
+  const sla = reordered.elements.find((element) => element.id === 'review_sla');
+  sla.timer = { value: sla.timer.value, type: sla.timer.type };
+  const gateway = reordered.elements.find((element) => element.id === 'approved_gw');
+  gateway.branches = gateway.branches.map(({ condition, first }) => ({ first, condition }));
+  assert.notEqual(JSON.stringify(reordered), JSON.stringify(base));
+  assert.deepEqual(diffSnapshots(base, reordered), []);
+});
+
+test('diff: a renamed task is its label, sections 8 and 12', () => {
+  const after = snapshotAfter((model) => { node(model, 'review_request').label = 'Check request'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'review_request', fields: ['label'], sections: [8, 12] },
+  ]);
+});
+
+test('diff: another performer is the lane, sections 5, 8 and 12', () => {
+  const after = snapshotAfter((model) => { node(model, 'issue_refund').lane_id = 'support'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'issue_refund', fields: ['lane'], sections: [5, 8, 12] },
+  ]);
+});
+
+test('diff: a new gateway is added with its branch, the next node changes previous', () => {
+  const after = snapshotAfter((model) => {
+    const shop = node(model, 'shop');
+    shop.process.splice(2, 0, {
+      type: 'exclusiveGateway', id: 'amount_gw', label: 'Large?', lane_id: 'support', branches: [
+        { condition: 'Yes', path: [{ type: 'userTask', id: 'approve_large', label: 'Approve', lane_id: 'support' }] },
+        { condition: 'No', path: [] },
+      ],
+    });
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'amount_gw', type: 'exclusiveGateway', sections: [8, 9] },
+    { kind: 'добавлен', id: 'approve_large', type: 'userTask', sections: [8, 12] },
+    { kind: 'изменён', id: 'approved_gw', fields: ['previous'], sections: [8] },
+  ]);
+});
+
+test('diff: another order changes previous and the first node of the branch', () => {
+  const after = snapshotAfter((model) => {
+    const path = node(model, 'approved_gw').branches[0].path;
+    [path[0], path[1]] = [path[1], path[0]];
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'approved_gw', fields: ['branches'], sections: [8, 9] },
+    { kind: 'изменён', id: 'notify_refunded', fields: ['previous'], sections: [8] },
+    { kind: 'изменён', id: 'issue_refund', fields: ['previous'], sections: [8] },
+    { kind: 'изменён', id: 'refunded', fields: ['previous'], sections: [8] },
+  ]);
+});
+
+test('diff: a new error event is an added boundary event, section 10', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'notify_refunded').boundary_events = [{
+      type: 'boundaryEvent', id: 'notify_failed', label: 'Send error', eventDefinition: 'errorEventDefinition',
+      cancel_activity: true, path: [],
+    }];
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'notify_failed', type: 'boundaryEvent', sections: [10] },
+  ]);
+});
+
+test('diff: a new input document is an added data object and data_inputs, sections 7 and 8', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'shop').process.splice(1, 0,
+      { type: 'dataObject', id: 'refund_form', label: 'Refund form', lane_id: 'support' });
+    node(model, 'review_request').data_inputs = ['refund_form'];
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'refund_form', type: 'dataObject', sections: [7, 8] },
+    { kind: 'изменён', id: 'review_request', fields: ['data_inputs'], sections: [7, 8] },
+  ]);
+});
+
+test('diff: a deleted task is removed after the changes of the new snapshot, its message flow too', () => {
+  const after = snapshotAfter((model) => {
+    const path = node(model, 'approved_gw').branches[1].path;
+    path.splice(0, 1);
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'approved_gw', fields: ['branches'], sections: [8, 9] },
+    { kind: 'изменён', id: 'rejected', fields: ['previous'], sections: [8] },
+    { kind: 'удалён', id: 'notify_rejected', type: 'sendTask', sections: [8, 12] },
+    { kind: 'удалён', id: 'message_flows:reject_msg', type: 'messageFlow', sections: [11] },
+  ]);
+});
+
+test('diff: several changed fields come in snapshot key order with the union of their sections', () => {
+  const after = snapshotAfter((model) => {
+    const sla = node(model, 'review_sla');
+    sla.timer = { type: 'duration', value: 'PT48H' };
+    sla.label = '48 h';
+    sla.cancel_activity = true;
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'review_sla', fields: ['label', 'cancel_activity', 'timer'], sections: [10, 12] },
+  ]);
+});
+
+test('diff: start and end events touch sections 6 and 11, data_outputs 8 and 11', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'refund_requested').label = 'Request received';
+    node(model, 'refunded').label = 'Money returned';
+    node(model, 'issue_refund').data_outputs = ['receipt'];
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'refund_requested', fields: ['label'], sections: [6] },
+    { kind: 'изменён', id: 'issue_refund', fields: ['data_outputs'], sections: [8, 11] },
+    { kind: 'изменён', id: 'refunded', fields: ['label'], sections: [11] },
+  ]);
+});
+
+test('diff: a type change across kinds touches the sections of both kinds', () => {
+  const after = snapshotAfter((model) => { node(model, 'escalated').type = 'userTask'; });
+  assert.deepEqual(diffSnapshots(base, after).filter((change) => change.id === 'escalated'), [
+    { kind: 'изменён', id: 'escalated', fields: ['type'], sections: [8, 11, 12] },
+  ]);
+});
+
+test('diff: an element of a kind outside the table has no sections', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'shop').process.splice(1, 0, { type: 'intermediateThrowEvent', id: 'noted', lane_id: 'support' });
+  });
+  assert.deepEqual(diffSnapshots(base, after)[0],
+    { kind: 'добавлен', id: 'noted', type: 'intermediateThrowEvent', sections: [] });
+});
+
+test('diff: a lane label is its own line, section 5', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').lanes[1].label = 'Billing'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'lanes:billing', fields: ['label'], sections: [5] },
+  ]);
+});
+
+test('diff: an added lane is its own line, section 5', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').lanes.push({ id: 'lead', label: 'Lead' }); });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'lanes:lead', type: 'lane', sections: [5] },
+  ]);
+});
+
+test('diff: a participant label is its own line, section 5', () => {
+  const after = snapshotAfter((model) => { node(model, 'customer').label = 'Client'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'participants:customer', fields: ['label'], sections: [5] },
+  ]);
+});
+
+test('diff: a pool label is its own line, section 1', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').label = 'Store'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'pool:shop', fields: ['label'], sections: [1] },
+  ]);
+});
+
+test('diff: another pool id is the old pool removed and the new one added', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').id = 'store'; });
+  const pool = diffSnapshots(base, after).filter((change) => change.id.startsWith('pool:'));
+  assert.deepEqual(pool, [
+    { kind: 'добавлен', id: 'pool:store', type: 'pool', sections: [1] },
+    { kind: 'удалён', id: 'pool:shop', type: 'pool', sections: [1] },
+  ]);
+});
+
+test('diff: a message flow into the pool touches section 7', () => {
+  const after = snapshotAfter((model) => { node(model, 'customer').message_flows[0].label = 'Claim'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'message_flows:request_msg', fields: ['label'], sections: [7] },
+  ]);
+});
+
+test('diff: a message flow out of the pool touches section 11', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').message_flows[0].label = 'Notice'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'message_flows:refund_msg', fields: ['label'], sections: [11] },
+  ]);
+});
+
+test('diff: a message flow turned around touches both directions', () => {
+  const after = snapshotAfter((model) => {
+    Object.assign(node(model, 'shop').message_flows[0], { source_ref: 'customer', target_ref: 'notify_refunded' });
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'message_flows:refund_msg', fields: ['source_ref', 'target_ref'], sections: [7, 11] },
+  ]);
 });
