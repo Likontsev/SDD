@@ -1,7 +1,8 @@
 #!/usr/bin/env node
 // sop-check: mechanical consistency check of a SOP document against its BPMN JSON model.
 // Usage: node sop-check.mjs <path to SOP.md>
-// Exit codes: 0 - consistent, 1 - mismatches found, 2 - SOP, front matter or model cannot be read.
+// Exit codes: 0 - consistent, 1 - mismatches found (SOP or process.json),
+// 2 - SOP, front matter, model or an existing process.json cannot be read.
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
 // The process.json companion next to the SOP is checked when present.
 // Its format contract: skills/SOP/references/process-spec.md.

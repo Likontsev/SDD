@@ -399,6 +399,8 @@ test('repeated heading of the same task in section 8 is reported', () => {
 
 // process.json companion (skills/SOP/references/process-spec.md)
 
+import { buildSnapshot } from './sop-check.mjs';
+
 test('dataObject and dataStore are known node types, not tasks, ends or decisions', () => {
   const model = { process: [{ type: 'pool', id: 'shop', process_id: 'refund_process', process: [
     { type: 'startEvent', id: 'start' },
@@ -652,8 +654,6 @@ test('model without the pool of the SOP: the snapshot is reported as the pool pa
   assert.ok(result.lines.includes('process.json: снимок расходится с моделью: часть pool'), result.lines.join('\n'));
 });
 
-import { buildSnapshot } from './sop-check.mjs';
-
 test('model with dataObject and dataStore and its process.json: CLI exits 0 with empty stderr', () => {
   const from = '{"type": "userTask", "id": "review_request", "label": "Review request", "lane_id": "support",';
   assert.ok(exampleModel.includes(from), 'fixture no longer contains the review_request node');
@@ -705,4 +705,14 @@ test('values of process.json never reach stdout or stderr', () => {
   const unparseable = runCli(companionDir(`{"format": "sop-process-spec/1", "facts": "${marker}"`));
   assert.equal(unparseable.status, 2, unparseable.stderr);
   assert.ok(!`${unparseable.stdout}${unparseable.stderr}`.includes(marker), unparseable.stderr);
+});
+
+test('broken SOP without process.json keeps its code 1 lines and gives exactly one warning', () => {
+  const sop = broken('### escalate - Эскалировать руководителю\n', '');
+  const result = checkFile(companionDir(null, { sop }));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.ok(result.lines.some((l) => /раздел 8/.test(l) && /\bescalate\b/.test(l)), result.lines.join('\n'));
+  assert.ok(!result.lines.some((l) => /process\.json/.test(l)), result.lines.join('\n'));
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /refund_process\.process\.json/);
 });
