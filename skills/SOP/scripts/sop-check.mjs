@@ -32,6 +32,7 @@ const QUESTION_KEYS = ['id', 'block', 'about', 'text', 'closes', 'status'];
 const FACT_KINDS = new Set(['role', 'responsibility', 'start_condition', 'input', 'output', 'rule', 'decision_criteria',
   'exception', 'sla', 'control', 'document', 'system', 'term', 'data']);
 const FACT_STATUSES = new Set(['владелец', 'проверить']);
+const QUESTION_STATUSES = new Set(['open', 'answered', 'skipped']);
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -322,6 +323,13 @@ function hasKey(object, key) {
   return Object.prototype.hasOwnProperty.call(object, key);
 }
 
+// A calendar date written as ГГГГ-ММ-ДД.
+function isDate(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
 // Checks level, facts and questions of process.json. One line per violation, named by the id of the fact
 // or question (its place in the array when the id is missing or not safe) and key names, never by values.
 function contentLines(content) {
@@ -339,9 +347,23 @@ function contentLines(content) {
       line('source не ссылается на вопрос со статусом answered');
     }
   };
+  const checkQuestion = (question, line) => {
+    const { block, status } = question;
+    if (hasKey(question, 'block') && !(Number.isInteger(block) && block >= 1 && block <= 6)) {
+      line('block не целое от 1 до 6');
+    }
+    if (hasKey(question, 'status') && !QUESTION_STATUSES.has(status)) line('status не из перечисления');
+    for (const key of ['answer', 'date']) {
+      if (status === 'open' && hasKey(question, key)) line(`у open есть ключ ${key}`);
+      if ((status === 'answered' || status === 'skipped') && !hasKey(question, key)) line(`нет ключа ${key}`);
+    }
+    if ((status === 'answered' || status === 'skipped') && hasKey(question, 'date') && !isDate(question.date)) {
+      line('date не в формате ГГГГ-ММ-ДД');
+    }
+  };
   const lists = [
     { name: 'facts', prefix: 'F', keys: FACT_KEYS, check: checkFact },
-    { name: 'questions', prefix: 'Q', keys: QUESTION_KEYS, check: () => {} },
+    { name: 'questions', prefix: 'Q', keys: QUESTION_KEYS, check: checkQuestion },
   ];
   for (const { name, prefix, keys, check } of lists) {
     const items = content[name];

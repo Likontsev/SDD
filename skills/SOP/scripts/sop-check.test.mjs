@@ -910,3 +910,61 @@ test('fact владелец whose source is not an answered question is reported
     assert.deepEqual(result.lines, ['process.json: F3 - source не ссылается на вопрос со статусом answered']);
   }
 });
+
+test('question block that is not an integer from 1 to 6 is reported with the question id (code 1)', () => {
+  for (const block of [0, 7, 2.5, '3', null]) {
+    const result = checkFile(companionDir(companionWith((content) => { content.questions[3].block = block; })));
+    assert.equal(result.code, 1, `${block}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: Q4 - block не целое от 1 до 6']);
+  }
+});
+
+test('question status that is not open, answered or skipped is reported with the question id (code 1)', () => {
+  for (const status of ['Open', 'closed', 'владелец', null]) {
+    const result = checkFile(companionDir(companionWith((content) => { content.questions[3].status = status; })));
+    assert.equal(result.code, 1, `${status}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: Q4 - status не из перечисления']);
+  }
+});
+
+test('answered and skipped questions with answer and date pass', () => {
+  for (const status of ['answered', 'skipped']) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      Object.assign(content.questions[3], { status, answer: 'a', date: '2024-02-29' });
+    })));
+    assert.equal(result.code, 0, `${status}: ${result.lines.join('\n')}`);
+  }
+});
+
+test('answered or skipped question without answer or date is reported with the question id and the key', () => {
+  for (const status of ['answered', 'skipped']) {
+    for (const key of ['answer', 'date']) {
+      const result = checkFile(companionDir(companionWith((content) => {
+        Object.assign(content.questions[3], { status, answer: 'a', date: '2026-12-16' });
+        delete content.questions[3][key];
+      })));
+      assert.equal(result.code, 1, `${status} ${key}: ${result.lines.join('\n')}`);
+      assert.deepEqual(result.lines, [`process.json: Q4 - нет ключа ${key}`]);
+    }
+  }
+});
+
+test('date that is not a calendar date in the form ГГГГ-ММ-ДД is reported with the question id', () => {
+  for (const date of ['16.12.2026', '2026-1-05', '2026-12-32', '2026-02-30', '2026-12-16T10:00', 20261216, null]) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      Object.assign(content.questions[3], { status: 'answered', answer: 'a', date });
+    })));
+    assert.equal(result.code, 1, `${date}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: Q4 - date не в формате ГГГГ-ММ-ДД']);
+  }
+});
+
+test('open question with answer or date is reported with the question id and the key', () => {
+  for (const key of ['answer', 'date']) {
+    for (const value of ['2026-12-16', null]) {
+      const result = checkFile(companionDir(companionWith((content) => { content.questions[3][key] = value; })));
+      assert.equal(result.code, 1, `${key}: ${result.lines.join('\n')}`);
+      assert.deepEqual(result.lines, [`process.json: Q4 - у open есть ключ ${key}`]);
+    }
+  }
+});
