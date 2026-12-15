@@ -159,3 +159,43 @@ export function diffSnapshots(before, after) {
   }
   return changes;
 }
+
+// Lines for facts and open questions about a changed or removed element or lane, the ids about may hold
+// (process-spec.md, "Допустимые about"). A fact of the owner is to be agreed, a fact to check and an open
+// question are to be reviewed; answered and skipped questions give nothing. Facts come first, then questions,
+// each by number; an id that is not F<n> or Q<n> goes after them in array order.
+// Returns { kind, id, status, about, change }; an unsafe fact or question id adds place, an unsafe about
+// adds aboutPlace, the place of the change.
+export function relatedEntries(changes, facts, questions) {
+  // Changed and removed ids a fact or question can be about: elements as they are, lanes without the prefix.
+  // Element ids are BPMN ids and have no colon, so a prefixed id is always a part.
+  const touched = new Map();
+  for (const change of changes) {
+    const part = /^(pool|lanes|participants|message_flows):/.exec(change.id);
+    if (change.kind === 'добавлен' || (part && part[1] !== 'lanes')) continue;
+    const id = part ? change.id.slice(part[0].length) : change.id;
+    if (id !== 'process' && !touched.has(id)) touched.set(id, change);
+  }
+  const lists = [
+    { name: 'facts', items: facts, pattern: /^F([1-9][0-9]*)$/,
+      rows: { владелец: 'согласовать', проверить: 'пересмотреть' } },
+    { name: 'questions', items: questions, pattern: /^Q([1-9][0-9]*)$/, rows: { open: 'пересмотреть' } },
+  ];
+  return lists.flatMap(({ name, items, pattern, rows }) => {
+    const found = [];
+    (Array.isArray(items) ? items : []).forEach((item, index) => {
+      if (item === null || typeof item !== 'object') return;
+      const change = touched.get(item.about);
+      const kind = Object.hasOwn(rows, item.status) ? rows[item.status] : undefined;
+      if (!change || !kind) return;
+      const entry = { kind, id: item.id, status: item.status, about: item.about, change: change.kind };
+      if (typeof item.id !== 'string' || !SAFE_ID.test(item.id)) entry.place = `${name}[${index}]`;
+      if (change.place) entry.aboutPlace = change.place;
+      const match = typeof item.id === 'string' ? pattern.exec(item.id) : null;
+      const number = match ? Number(match[1]) : Infinity;
+      found.push({ entry, number, index });
+    });
+    found.sort((a, b) => (a.number === b.number ? a.index - b.index : a.number - b.number));
+    return found.map(({ entry }) => entry);
+  });
+}

@@ -4,7 +4,7 @@ import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { buildSnapshot } from './sop-check.mjs';
-import { SECTIONS, filterLevel, diffSnapshots } from './sop-impact.mjs';
+import { SECTIONS, filterLevel, diffSnapshots, relatedEntries } from './sop-impact.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const exampleDir = join(here, '..', 'references', 'example');
@@ -256,4 +256,64 @@ test('diff: a message flow turned around touches both directions', () => {
   assert.deepEqual(diffSnapshots(base, after), [
     { kind: 'изменён', id: 'message_flows:refund_msg', fields: ['source_ref', 'target_ref'], sections: [7, 11] },
   ]);
+});
+
+const companion = () => JSON.parse(exampleCompanion);
+
+test('related: facts and open questions about a changed id give review lines, others none', () => {
+  const after = snapshotAfter((model) => { node(model, 'review_request').label = 'Check request'; });
+  const { facts, questions } = companion();
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, questions), [
+    { kind: 'пересмотреть', id: 'F3', status: 'проверить', about: 'review_request', change: 'изменён' },
+    { kind: 'пересмотреть', id: 'Q1', status: 'open', about: 'review_request', change: 'изменён' },
+    { kind: 'пересмотреть', id: 'Q11', status: 'open', about: 'review_request', change: 'изменён' },
+  ]);
+});
+
+test('related: a fact of the owner gives an agree line', () => {
+  const after = snapshotAfter((model) => { node(model, 'review_request').label = 'Check request'; });
+  const { facts } = companion();
+  facts.find((fact) => fact.id === 'F3').status = 'владелец';
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, []), [
+    { kind: 'согласовать', id: 'F3', status: 'владелец', about: 'review_request', change: 'изменён' },
+  ]);
+});
+
+test('related: answered and skipped questions give no lines', () => {
+  const after = snapshotAfter((model) => { node(model, 'review_request').label = 'Check request'; });
+  const { questions } = companion();
+  Object.assign(questions.find((question) => question.id === 'Q1'),
+    { status: 'answered', answer: 'yes', date: '2026-12-01' });
+  Object.assign(questions.find((question) => question.id === 'Q11'),
+    { status: 'skipped', answer: 'не знаю', date: '2026-12-01' });
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), [], questions), []);
+});
+
+test('related: ids of a removed element come facts first, then questions by number', () => {
+  const after = snapshotAfter((model) => { node(model, 'refund_failed').path = []; });
+  const { facts, questions } = companion();
+  questions.reverse();
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, questions), [
+    { kind: 'пересмотреть', id: 'F4', status: 'проверить', about: 'refund_manually', change: 'удалён' },
+    { kind: 'пересмотреть', id: 'Q2', status: 'open', about: 'refund_manually', change: 'удалён' },
+    { kind: 'пересмотреть', id: 'Q12', status: 'open', about: 'refund_manually', change: 'удалён' },
+  ]);
+});
+
+test('related: a fact about a changed lane gives a line with the bare lane id', () => {
+  const after = snapshotAfter((model) => { node(model, 'shop').lanes[1].label = 'Billing'; });
+  const { facts, questions } = companion();
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, questions), [
+    { kind: 'пересмотреть', id: 'F2', status: 'проверить', about: 'billing', change: 'изменён' },
+  ]);
+});
+
+test('related: added elements and unchanged ids give no lines', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'notify_refunded').boundary_events = [
+      { type: 'boundaryEvent', id: 'notify_failed', eventDefinition: 'errorEventDefinition', path: [] }];
+  });
+  const { facts, questions } = companion();
+  facts.push({ id: 'F6', about: 'notify_failed', kind: 'exception', value: 'v', status: 'владелец', source: 'Q1' });
+  assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, questions), []);
 });
