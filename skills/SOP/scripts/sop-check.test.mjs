@@ -1068,3 +1068,53 @@ test('model without the pool of the SOP: only process is a valid about', () => {
     `process.json: Q4 - ${ABOUT_LINE}`,
   ]);
 });
+
+test('values of facts and questions never reach the output, unsafe ids are replaced', () => {
+  const marker = 'LEAK_MARKER_4b2d';
+  const cases = [
+    { change: (content) => {
+      content.level = marker;
+      Object.assign(content.facts[0], { about: marker, kind: marker, value: marker, status: marker, source: marker });
+      Object.assign(content.questions[0], { about: marker, block: marker, text: marker, closes: marker, answer: marker });
+      Object.assign(content.questions[1], { status: marker });
+    }, lines: [
+      'process.json: level не 1 и не 2',
+      'process.json: F1 - about не process и не id элемента или дорожки снимка',
+      'process.json: F1 - kind не из перечисления',
+      'process.json: F1 - status не из перечисления',
+      'process.json: Q1 - about не process и не id элемента или дорожки снимка',
+      'process.json: Q1 - block не целое от 1 до 6',
+      'process.json: Q1 - у open есть ключ answer',
+      'process.json: Q2 - status не из перечисления',
+    ] },
+    { change: (content) => {
+      Object.assign(content.facts[0], { value: marker, status: 'владелец', source: marker });
+      Object.assign(content.questions[0], { text: marker, closes: marker, status: 'answered', answer: marker, date: marker });
+      Object.assign(content.questions[1], { status: 'skipped', answer: marker, date: '2026-12-16' });
+    }, lines: [
+      'process.json: F1 - source не ссылается на вопрос со статусом answered',
+      'process.json: Q1 - date не в формате ГГГГ-ММ-ДД',
+    ] },
+    { change: (content) => {
+      content.facts[0].id = `F1\n${marker}`;
+      content.questions[0].id = `Q1\n${marker}`;
+    }, lines: [
+      'process.json: facts[0] <id не по шаблону> - id не по шаблону F<n>',
+      'process.json: questions[0] <id не по шаблону> - id не по шаблону Q<n>',
+    ] },
+  ];
+  for (const { change, lines } of cases) {
+    const run = runCli(companionDir(companionWith(change)));
+    assert.equal(run.status, 1, `${run.stdout}${run.stderr}`);
+    const out = run.stdout.split('\n');
+    for (const line of lines) assert.ok(out.includes(line), `${line}\n${run.stdout}`);
+    assert.ok(!run.stdout.includes(marker), run.stdout);
+    assert.ok(!run.stderr.includes(marker), run.stderr);
+  }
+  const notArrays = runCli(companionDir(companionWith((content) => {
+    content.facts = marker;
+    content.questions = { [marker]: marker };
+  })));
+  assert.equal(notArrays.status, 1, notArrays.stderr);
+  assert.ok(!`${notArrays.stdout}${notArrays.stderr}`.includes(marker), notArrays.stdout);
+});
