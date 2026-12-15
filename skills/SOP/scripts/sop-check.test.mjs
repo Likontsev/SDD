@@ -414,3 +414,40 @@ test('dataObject and dataStore are known node types, not tasks, ends or decision
   assert.deepEqual([...ids.ends], ['done']);
   assert.deepEqual([...ids.decisions], []);
 });
+
+const exampleCompanion = readFileSync(join(exampleDir, 'refund_process.process.json'), 'utf8');
+
+// A temporary copy of the example: SOP, model and process.json (companion null leaves it out).
+function companionDir(companion = exampleCompanion, { sop = exampleSop, model = exampleModel } = {}) {
+  const dir = mkdtempSync(join(tmp, 'companion-'));
+  writeFileSync(join(dir, 'refund_process.md'), sop);
+  writeFileSync(join(dir, 'refund_process.json'), model);
+  if (companion !== null) writeFileSync(join(dir, 'refund_process.process.json'), companion);
+  return join(dir, 'refund_process.md');
+}
+
+// The example process.json after a change of its parsed content.
+function companionWith(change) {
+  const content = JSON.parse(exampleCompanion);
+  change(content);
+  return `${JSON.stringify(content, null, 2)}\n`;
+}
+
+test('copy of the example with its process.json: CLI exits 0, prints OK, stderr empty', () => {
+  const run = runCli(companionDir());
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), 'OK');
+  assert.equal(run.stderr, '');
+});
+
+test('SOP without process.json keeps code 0 and gives exactly one warning', () => {
+  const sopPath = companionDir(null);
+  const result = checkFile(sopPath);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+  assert.equal(result.warnings.length, 1);
+  assert.match(result.warnings[0], /refund_process\.process\.json/);
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout.trim(), 'OK');
+  assert.equal(run.stderr.trim().split('\n').length, 1, run.stderr);
+});

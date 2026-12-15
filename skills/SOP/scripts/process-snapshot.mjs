@@ -8,17 +8,13 @@
 import { writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import {
-  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, MAX_MODEL_BYTES, REQUIRED_KEYS,
+  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, processJsonPath,
+  MAX_MODEL_BYTES, REQUIRED_KEYS,
 } from './sop-check.mjs';
 
 // Canonical order of the top-level keys; unknown keys follow in their original order.
 const KEY_ORDER = ['format', 'process_id', 'bpmn', 'bpmn_sha256', 'level', 'snapshot', 'facts', 'questions'];
 const MODEL = '(ключ bpmn в front matter)';
-
-// The process.json path comes from the SOP path only, never from file content.
-function processJsonPath(sopPath) {
-  return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
-}
 
 // frontMatterProblem quotes the bpmn value, so its rules are reused and the message names keys only.
 function frontMatterMessage(sop) {

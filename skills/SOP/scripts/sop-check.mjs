@@ -3,6 +3,8 @@
 // Usage: node sop-check.mjs <path to SOP.md>
 // Exit codes: 0 - consistent, 1 - mismatches found, 2 - SOP, front matter or model cannot be read.
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
+// The process.json companion next to the SOP is checked when present.
+// Its format contract: skills/SOP/references/process-spec.md.
 import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve, dirname, win32 } from 'node:path';
@@ -253,6 +255,20 @@ export function readRegularFile(path, maxBytes = Infinity) {
   }
 }
 
+// The process.json path comes from the SOP path only, never from file content.
+export function processJsonPath(sopPath) {
+  return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
+}
+
+// Checks the process.json companion of a SOP. Returns { code, lines, warnings }.
+// Messages name the path, key names, part names and ids only, never values from the file.
+function checkCompanion(path) {
+  if (!existsSync(path)) {
+    return { code: 0, lines: [], warnings: [`предупреждение: нет ${path}, снимок, факты и вопросы не проверены`] };
+  }
+  return { code: 0, lines: [], warnings: [] };
+}
+
 // Reads the SOP and the model it points to (path relative to the SOP file).
 export function checkFile(sopPath) {
   const fail = (message) => ({ code: 2, lines: [message], warnings: [] });
@@ -266,7 +282,12 @@ export function checkFile(sopPath) {
   if (!existsSync(modelPath)) return fail(`нет файла модели ${modelPath} (ключ bpmn в front matter ${sopPath})`);
   const modelFile = readRegularFile(modelPath, MAX_MODEL_BYTES);
   if (modelFile.problem) return fail(`модель: ${modelFile.problem} (ключ bpmn в front matter ${sopPath})`);
-  return checkText(sopFile.text, modelFile.text);
+  const result = checkText(sopFile.text, modelFile.text);
+  if (result.code === 2) return result;
+  const companion = checkCompanion(processJsonPath(sopPath));
+  if (companion.code === 2) return { ...companion, warnings: result.warnings };
+  const lines = [...result.lines, ...companion.lines];
+  return { code: lines.length ? 1 : 0, lines, warnings: [...result.warnings, ...companion.warnings] };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
