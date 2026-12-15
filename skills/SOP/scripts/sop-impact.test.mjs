@@ -1,6 +1,6 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -478,4 +478,56 @@ test('CLI: a changed model is code 1 with the report lines in stdout', () => {
     '',
   ].join('\n'));
   assert.equal(run.stderr, '');
+});
+
+function hasStack(output) {
+  return /\n\s+at /.test(output);
+}
+
+// Code 2: nothing in stdout, a message without a stack in stderr, none of the hidden values in it.
+function assertRefused(run, pattern, ...hidden) {
+  assert.equal(run.status, 2, run.stdout + run.stderr);
+  assert.equal(run.stdout, '');
+  assert.match(run.stderr, pattern);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+  for (const value of hidden) assert.ok(!run.stderr.includes(value), run.stderr);
+}
+
+test('CLI: --model compares the snapshot with the given file, the model of the front matter is not read', () => {
+  const same = exampleCopy();
+  unlinkSync(same.modelPath);
+  const proposed = join(same.dir, 'refund_process.proposed.json');
+  writeFileSync(proposed, exampleModel);
+  const equal = runCli(same.sopPath, '--model', proposed);
+  assert.equal(equal.status, 0, equal.stderr);
+  assert.equal(equal.stdout, 'Изменений нет\n');
+
+  const changed = exampleCopy();
+  unlinkSync(changed.modelPath);
+  const edited = join(changed.dir, 'refund_process.proposed.json');
+  writeFileSync(edited, editedModel((model) => { node(model, 'issue_refund').lane_id = 'support'; }));
+  const run = runCli('--model', edited, changed.sopPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.stdout, [
+    'изменён | issue_refund | lane | разделы 5, 8, 12',
+    'пересмотреть | Q15 | open | about issue_refund (изменён)',
+    '',
+  ].join('\n'));
+});
+
+test('CLI: without arguments, with an unknown argument or an extra positional one it prints usage, code 2', () => {
+  const { sopPath, modelPath } = exampleCopy();
+  const cases = [
+    [],
+    [sopPath, '--hidden-flag-7f3a'],
+    ['--hidden-flag-7f3a', sopPath],
+    [sopPath, '--model=hidden_value_7f3a.json'],
+    [sopPath, 'hidden_extra_7f3a.md'],
+    [sopPath, '--model'],
+    [sopPath, '--model', modelPath, '--model', modelPath],
+  ];
+  for (const args of cases) {
+    assertRefused(runCli(...args), /использование: node sop-impact\.mjs <путь к SOP\.md> \[--model <путь к \.json>\]/,
+      'hidden');
+  }
 });

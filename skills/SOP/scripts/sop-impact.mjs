@@ -1,8 +1,10 @@
 #!/usr/bin/env node
 // sop-impact: what changed between the model snapshot stored in process.json and the current model,
 // and which SOP sections, facts and questions the changes touch.
-// Usage: node sop-impact.mjs <path to SOP.md>
-// Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout.
+// Usage: node sop-impact.mjs <path to SOP.md> [--model <path to .json>]
+// The model is the file of the bpmn key in the SOP front matter, or the file given with --model.
+// Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout;
+// 2 - the command line cannot be used, the message in stderr.
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
 // Report lines name ids, field and part names, types, section numbers, fact and question ids and statuses only:
 // labels and texts of the model and process.json are untrusted data and never reach the output.
@@ -233,12 +235,34 @@ export function formatReport(changes, entries, level) {
   ];
 }
 
+const USAGE = 'использование: node sop-impact.mjs <путь к SOP.md> [--model <путь к .json>]';
+
+// Reads the command line: one SOP path and at most one --model with its value, in any order.
+// Returns { sopPath, modelPath } or null; an unknown argument is not echoed, the usage line is enough.
+function parseArgs(args) {
+  let sopPath;
+  let modelPath;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--model') {
+      if (modelPath !== undefined || index + 1 >= args.length) return null;
+      index += 1;
+      modelPath = args[index];
+    } else if (arg.startsWith('-') || sopPath !== undefined) {
+      return null;
+    } else {
+      sopPath = arg;
+    }
+  }
+  return sopPath === undefined ? null : { sopPath, modelPath };
+}
+
 // Reads the SOP, the stored snapshot and the model and compares them. Returns { code, lines }.
-function impact(sopPath) {
+function impact({ sopPath, modelPath }) {
   const sop = parseSop(readRegularFile(sopPath, MAX_MODEL_BYTES).text);
   const content = JSON.parse(readRegularFile(processJsonPath(sopPath), MAX_MODEL_BYTES).text.replace(/^\uFEFF/, ''));
-  const modelPath = resolve(dirname(sopPath), sop.meta.bpmn);
-  const model = JSON.parse(readRegularFile(modelPath, MAX_MODEL_BYTES).text.replace(/^\uFEFF/, ''));
+  const path = modelPath ?? resolve(dirname(sopPath), sop.meta.bpmn);
+  const model = JSON.parse(readRegularFile(path, MAX_MODEL_BYTES).text.replace(/^\uFEFF/, ''));
   const changes = diffSnapshots(content.snapshot, buildSnapshot(model, sop.meta.process_id));
   if (!changes.length) return { code: 0, lines: ['Изменений нет'] };
   return { code: 1, lines: formatReport(changes, relatedEntries(changes, content.facts, content.questions), content.level) };
@@ -246,7 +270,9 @@ function impact(sopPath) {
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (isMain) {
-  const result = impact(process.argv[2]);
-  console.log(result.lines.join('\n'));
+  const args = parseArgs(process.argv.slice(2));
+  const result = args ? impact(args) : { code: 2, lines: [USAGE] };
+  if (result.code === 2) console.error(result.lines.join('\n'));
+  else console.log(result.lines.join('\n'));
   process.exitCode = result.code;
 }
