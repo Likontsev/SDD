@@ -9,6 +9,7 @@ import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve, dirname, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import { isDeepStrictEqual } from 'node:util';
 
 const TASK_TYPES = new Set([
   'task', 'userTask', 'manualTask', 'serviceTask', 'scriptTask', 'sendTask', 'receiveTask', 'businessRuleTask',
@@ -21,6 +22,7 @@ const KNOWN_TYPES = new Set([
 export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 const PROCESS_FORMAT = 'sop-process-spec/1';
+const SNAPSHOT_PARTS = ['pool', 'lanes', 'participants', 'elements', 'message_flows'];
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -261,10 +263,51 @@ export function processJsonPath(sopPath) {
   return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
 }
 
-// Checks the process.json companion of a SOP against its front matter (meta).
+// Compares the snapshot stored in process.json with the snapshot of the current model (null without the pool).
+// Lines name parts and element ids only. Key order does not matter, array order does.
+function snapshotLines(stored, built) {
+  const head = 'process.json: снимок расходится с моделью:';
+  if (!built) return [`${head} часть pool`];
+  if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return [`${head} часть snapshot`];
+  const lines = [];
+  for (const part of SNAPSHOT_PARTS) {
+    if (isDeepStrictEqual(stored[part], built[part])) continue;
+    const diff = part === 'elements' && Array.isArray(stored.elements)
+      ? elementLines(stored.elements, built.elements)
+      : [];
+    lines.push(...(diff.length ? diff.map((line) => `${head} ${line}`) : [`${head} часть ${part}`]));
+  }
+  if (Object.keys(stored).some((key) => !SNAPSHOT_PARTS.includes(key))) lines.push(`${head} лишние части снимка`);
+  return lines;
+}
+
+// Ids of elements added to the model, gone from it and changed. Entries without a string id are not listed:
+// when nothing is listed the caller names the whole part (reordered, repeated or malformed elements).
+function elementLines(stored, built) {
+  const byId = (elements) => {
+    const map = new Map();
+    for (const element of elements) {
+      const id = element && typeof element === 'object' ? element.id : undefined;
+      if (typeof id === 'string' && !map.has(id)) map.set(id, element);
+    }
+    return map;
+  };
+  const was = byId(stored);
+  const now = byId(built);
+  const added = [...now.keys()].filter((id) => !was.has(id));
+  const removed = [...was.keys()].filter((id) => !now.has(id));
+  const changed = [...now.keys()].filter((id) => was.has(id) && !isDeepStrictEqual(was.get(id), now.get(id)));
+  return [
+    added.length && `добавлены в модели: ${added.join(', ')}`,
+    removed.length && `пропали из модели: ${removed.join(', ')}`,
+    changed.length && `изменены: ${changed.join(', ')}`,
+  ].filter(Boolean);
+}
+
+// Checks the process.json companion of a SOP against its front matter (meta) and model text.
 // Returns { code, lines, warnings }.
 // Messages name the path, key names, part names and ids only, never values from the file.
-function checkCompanion(path, meta) {
+function checkCompanion(path, meta, modelText) {
   if (!existsSync(path)) {
     return { code: 0, lines: [], warnings: [`предупреждение: нет ${path}, снимок, факты и вопросы не проверены`] };
   }
@@ -285,6 +328,11 @@ function checkCompanion(path, meta) {
     ? content[key].toLowerCase() === meta[key].toLowerCase()
     : content[key] === meta[key]);
   for (const key of REQUIRED_KEYS) if (!same(key)) lines.push(`process.json отстаёт от SOP: ${key}`);
+  // With an outdated model hash the SOP is already reported, and the old snapshot is the base for the next one.
+  if (sha256(modelText) === meta.bpmn_sha256.toLowerCase()) {
+    const model = JSON.parse(modelText.replace(/^\uFEFF/, ''));
+    lines.push(...snapshotLines(content.snapshot, buildSnapshot(model, meta.process_id)));
+  }
   return { code: lines.length ? 1 : 0, lines, warnings: [] };
 }
 
@@ -303,7 +351,7 @@ export function checkFile(sopPath) {
   if (modelFile.problem) return fail(`модель: ${modelFile.problem} (ключ bpmn в front matter ${sopPath})`);
   const result = checkText(sopFile.text, modelFile.text);
   if (result.code === 2) return result;
-  const companion = checkCompanion(processJsonPath(sopPath), sop.meta);
+  const companion = checkCompanion(processJsonPath(sopPath), sop.meta, modelFile.text);
   if (companion.code === 2) return { ...companion, warnings: result.warnings };
   const lines = [...result.lines, ...companion.lines];
   return { code: lines.length ? 1 : 0, lines, warnings: [...result.warnings, ...companion.warnings] };

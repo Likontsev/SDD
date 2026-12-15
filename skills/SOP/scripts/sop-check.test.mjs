@@ -559,3 +559,115 @@ test('process.json lines come after the SOP lines of the same run', () => {
   assert.match(lines[0], /раздел 8[^\n]*\bescalate\b/);
   assert.equal(lines.at(-1), 'process.json отстаёт от SOP: process_id');
 });
+
+test('changed element of the snapshot is reported by its id (code 1)', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements.find((element) => element.id === 'review_request').lane = 'billing';
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: изменены: review_request']);
+});
+
+test('element of the model missing from the snapshot is reported by its id', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements = content.snapshot.elements.filter((element) => element.id !== 'escalate');
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: добавлены в модели: escalate']);
+});
+
+test('element of the snapshot that is gone from the model is reported by its id', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements.push({ id: 'ghost_task', type: 'userTask', label: 'Ghost', container: 'shop' });
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: пропали из модели: ghost_task']);
+});
+
+test('changed pool, lanes, participants and message_flows are reported by the part name', () => {
+  for (const part of ['pool', 'lanes', 'participants', 'message_flows']) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      content.snapshot[part] = Array.isArray(content.snapshot[part]) ? content.snapshot[part].slice(1) : {};
+    })));
+    assert.equal(result.code, 1, `${part}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [`process.json: снимок расходится с моделью: часть ${part}`]);
+  }
+});
+
+test('reordered or malformed elements of the snapshot are reported as the elements part', () => {
+  const changes = [
+    (elements) => elements.reverse(),
+    (elements) => elements.push(null, 42, { type: 'userTask' }),
+    (elements) => elements.push({ ...elements[0] }),
+  ];
+  for (const change of changes) {
+    const result = checkFile(companionDir(companionWith((content) => change(content.snapshot.elements))));
+    assert.equal(result.code, 1, result.lines.join('\n'));
+    assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: часть elements']);
+  }
+});
+
+test('snapshot that is missing or not an object is reported as the snapshot part', () => {
+  for (const snapshot of [undefined, null, [], 'snapshot']) {
+    const result = checkFile(companionDir(companionWith((content) => { content.snapshot = snapshot; })));
+    assert.equal(result.code, 1, result.lines.join('\n'));
+    assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: часть snapshot']);
+  }
+});
+
+test('extra part of the snapshot is reported without its name', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.snapshot.extra_part = []; })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: снимок расходится с моделью: лишние части снимка']);
+});
+
+test('snapshot key order does not matter, only content', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    const { pool, ...rest } = content.snapshot;
+    content.snapshot = { ...rest, pool: { process_id: pool.process_id, label: pool.label, id: pool.id } };
+  })));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('snapshot is not compared when the model hash differs from the SOP', () => {
+  const model = exampleModel.replace('"label": "Send rejection"', '"label": "Notify the customer"');
+  assert.notEqual(model, exampleModel, 'fixture no longer contains the label');
+  const companion = companionWith((content) => {
+    content.process_id = 'other_process';
+    content.snapshot.elements.push({ id: 'ghost_task', type: 'userTask', label: 'Ghost', container: 'shop' });
+  });
+  const result = checkFile(companionDir(companion, { model }));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  const out = result.lines.join('\n');
+  assert.match(out, /устарел/);
+  assert.match(out, /process\.json отстаёт от SOP: process_id/);
+  assert.ok(!/снимок/.test(out), out);
+});
+
+test('model without the pool of the SOP: the snapshot is reported as the pool part', () => {
+  const model = exampleModel.replace('"process_id": "refund_process"', '"process_id": "other_process"');
+  assert.notEqual(model, exampleModel, 'fixture no longer contains the process_id');
+  const result = checkFile(companionDir(exampleCompanion, { sop: rehash(exampleSop, model), model }));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.ok(result.lines.includes('process.json: снимок расходится с моделью: часть pool'), result.lines.join('\n'));
+});
+
+import { buildSnapshot } from './sop-check.mjs';
+
+test('model with dataObject and dataStore and its process.json: CLI exits 0 with empty stderr', () => {
+  const from = '{"type": "userTask", "id": "review_request", "label": "Review request", "lane_id": "support",';
+  assert.ok(exampleModel.includes(from), 'fixture no longer contains the review_request node');
+  const model = exampleModel.replace(from,
+    '{"type": "dataObject", "id": "request_doc", "label": "Refund request", "lane_id": "support"},\n'
+    + '     {"type": "dataStore", "id": "orders_db", "label": "Orders", "lane_id": "billing"},\n'
+    + `     ${from} "data_inputs": ["request_doc"], "data_outputs": ["orders_db"],`);
+  const companion = companionWith((content) => {
+    content.bpmn_sha256 = createHash('sha256').update(model.replace(/\r\n/g, '\n')).digest('hex');
+    content.snapshot = buildSnapshot(JSON.parse(model), 'refund_process');
+  });
+  assert.ok(companion.includes('"orders_db"'), 'snapshot has no data nodes');
+  const run = runCli(companionDir(companion, { sop: rehash(exampleSop, model), model }));
+  assert.equal(run.status, 0, `${run.stdout}${run.stderr}`);
+  assert.equal(run.stdout.trim(), 'OK');
+  assert.equal(run.stderr, '');
+});
