@@ -1,0 +1,349 @@
+<?xml version='1.0' encoding='UTF-8'?>
+<definitions xmlns="http://www.omg.org/spec/BPMN/20100524/MODEL" xmlns:bpmndi="http://www.omg.org/spec/BPMN/20100524/DI" xmlns:dc="http://www.omg.org/spec/DD/20100524/DC" xmlns:di="http://www.omg.org/spec/DD/20100524/DI" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" id="definitions_1" targetNamespace="https://bpmn-assistant.local/processes">
+  <collaboration id="Collaboration_1">
+    <participant id="edit_pool" name="Правка модели по SOP" processRef="model_edit" />
+  </collaboration>
+  <process id="model_edit" isExecutable="false">
+    <laneSet id="model_edit_lanes">
+      <lane id="owner" name="Владелец процесса">
+        <flowNodeRef>edit_requested</flowNodeRef>
+        <flowNodeRef>review_edit</flowNodeRef>
+        <flowNodeRef>edit_gw</flowNodeRef>
+      </lane>
+      <lane id="claude" name="Claude (скилл SOP)">
+        <flowNodeRef>preview_edit</flowNodeRef>
+        <flowNodeRef>render_model</flowNodeRef>
+        <flowNodeRef>model_changed</flowNodeRef>
+        <flowNodeRef>render_failed</flowNodeRef>
+        <flowNodeRef>report_render_failure</flowNodeRef>
+        <flowNodeRef>render_stopped</flowNodeRef>
+        <flowNodeRef>discard_edit</flowNodeRef>
+        <flowNodeRef>edit_rejected</flowNodeRef>
+        <flowNodeRef>report_edit_failure</flowNodeRef>
+        <flowNodeRef>edit_failed</flowNodeRef>
+        <flowNodeRef>preview_failed</flowNodeRef>
+        <flowNodeRef>retry_gw</flowNodeRef>
+        <flowNodeRef>report_preview_failure</flowNodeRef>
+        <flowNodeRef>preview_stopped</flowNodeRef>
+      </lane>
+      <lane id="modeler" name="sop-modeler">
+        <flowNodeRef>prepare_edit-merge</flowNodeRef>
+        <flowNodeRef>prepare_edit</flowNodeRef>
+        <flowNodeRef>modeler_stopped</flowNodeRef>
+      </lane>
+    </laneSet>
+    <startEvent id="edit_requested" name="Принято предложение по модели">
+      <outgoing>edit_requested-prepare_edit</outgoing>
+    </startEvent>
+    <exclusiveGateway id="prepare_edit-merge" gatewayDirection="Converging">
+      <incoming>edit_requested-prepare_edit</incoming>
+      <incoming>edit_gw-prepare_edit</incoming>
+      <incoming>retry_gw-prepare_edit</incoming>
+      <outgoing>prepare_edit-merge-prepare_edit</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="prepare_edit" name="Подготовить правку модели">
+      <incoming>prepare_edit-merge-prepare_edit</incoming>
+      <outgoing>prepare_edit-preview_edit</outgoing>
+    </serviceTask>
+    <scriptTask id="preview_edit" name="Показать правку и влияние">
+      <incoming>prepare_edit-preview_edit</incoming>
+      <outgoing>preview_edit-review_edit</outgoing>
+    </scriptTask>
+    <userTask id="review_edit" name="Проверить правку">
+      <incoming>preview_edit-review_edit</incoming>
+      <outgoing>review_edit-edit_gw</outgoing>
+    </userTask>
+    <exclusiveGateway id="edit_gw" name="Правку принять?" gatewayDirection="Diverging">
+      <incoming>review_edit-edit_gw</incoming>
+      <outgoing>edit_gw-render_model</outgoing>
+      <outgoing>edit_gw-prepare_edit</outgoing>
+      <outgoing>edit_gw-discard_edit</outgoing>
+    </exclusiveGateway>
+    <serviceTask id="render_model" name="Перерисовать модель">
+      <incoming>edit_gw-render_model</incoming>
+      <outgoing>render_model-model_changed</outgoing>
+    </serviceTask>
+    <endEvent id="model_changed" name="Модель изменена">
+      <incoming>render_model-model_changed</incoming>
+    </endEvent>
+    <boundaryEvent id="render_failed" name="Запись не удалась" attachedToRef="render_model">
+      <outgoing>render_failed-report_render_failure</outgoing>
+      <errorEventDefinition id="errorEventDefinition_render_failed" />
+    </boundaryEvent>
+    <sendTask id="report_render_failure" name="Показать ошибку записи">
+      <incoming>render_failed-report_render_failure</incoming>
+      <outgoing>report_render_failure-render_stopped</outgoing>
+    </sendTask>
+    <endEvent id="render_stopped" name="Модель не изменена">
+      <incoming>report_render_failure-render_stopped</incoming>
+    </endEvent>
+    <serviceTask id="discard_edit" name="Удалить черновик правки">
+      <incoming>edit_gw-discard_edit</incoming>
+      <outgoing>discard_edit-edit_rejected</outgoing>
+    </serviceTask>
+    <endEvent id="edit_rejected" name="Правка отклонена">
+      <incoming>discard_edit-edit_rejected</incoming>
+    </endEvent>
+    <boundaryEvent id="modeler_stopped" name="Агент остановлен" attachedToRef="prepare_edit">
+      <outgoing>modeler_stopped-report_edit_failure</outgoing>
+      <errorEventDefinition id="errorEventDefinition_modeler_stopped" />
+    </boundaryEvent>
+    <sendTask id="report_edit_failure" name="Показать причину остановки">
+      <incoming>modeler_stopped-report_edit_failure</incoming>
+      <outgoing>report_edit_failure-edit_failed</outgoing>
+    </sendTask>
+    <endEvent id="edit_failed" name="Правка не подготовлена">
+      <incoming>report_edit_failure-edit_failed</incoming>
+    </endEvent>
+    <boundaryEvent id="preview_failed" name="Правка не прошла проверку" attachedToRef="preview_edit">
+      <outgoing>preview_failed-retry_gw</outgoing>
+      <errorEventDefinition id="errorEventDefinition_preview_failed" />
+    </boundaryEvent>
+    <exclusiveGateway id="retry_gw" name="Меньше трёх попыток?" gatewayDirection="Diverging">
+      <incoming>preview_failed-retry_gw</incoming>
+      <outgoing>retry_gw-prepare_edit</outgoing>
+      <outgoing>retry_gw-report_preview_failure</outgoing>
+    </exclusiveGateway>
+    <sendTask id="report_preview_failure" name="Показать ошибки проверки">
+      <incoming>retry_gw-report_preview_failure</incoming>
+      <outgoing>report_preview_failure-preview_stopped</outgoing>
+    </sendTask>
+    <endEvent id="preview_stopped" name="Правка не прошла проверку">
+      <incoming>report_preview_failure-preview_stopped</incoming>
+    </endEvent>
+    <sequenceFlow id="edit_requested-prepare_edit" sourceRef="edit_requested" targetRef="prepare_edit-merge" />
+    <sequenceFlow id="prepare_edit-preview_edit" sourceRef="prepare_edit" targetRef="preview_edit" />
+    <sequenceFlow id="preview_edit-review_edit" sourceRef="preview_edit" targetRef="review_edit" />
+    <sequenceFlow id="review_edit-edit_gw" sourceRef="review_edit" targetRef="edit_gw" />
+    <sequenceFlow id="render_model-model_changed" sourceRef="render_model" targetRef="model_changed" />
+    <sequenceFlow id="report_render_failure-render_stopped" sourceRef="report_render_failure" targetRef="render_stopped" />
+    <sequenceFlow id="render_failed-report_render_failure" sourceRef="render_failed" targetRef="report_render_failure" />
+    <sequenceFlow id="edit_gw-render_model" name="Да" sourceRef="edit_gw" targetRef="render_model">
+      <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="edit_gw-prepare_edit" name="Доработать" sourceRef="edit_gw" targetRef="prepare_edit-merge">
+      <conditionExpression xsi:type="tFormalExpression">Доработать</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="discard_edit-edit_rejected" sourceRef="discard_edit" targetRef="edit_rejected" />
+    <sequenceFlow id="edit_gw-discard_edit" name="Нет" sourceRef="edit_gw" targetRef="discard_edit">
+      <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="report_edit_failure-edit_failed" sourceRef="report_edit_failure" targetRef="edit_failed" />
+    <sequenceFlow id="modeler_stopped-report_edit_failure" sourceRef="modeler_stopped" targetRef="report_edit_failure" />
+    <sequenceFlow id="retry_gw-prepare_edit" name="Да" sourceRef="retry_gw" targetRef="prepare_edit-merge">
+      <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="report_preview_failure-preview_stopped" sourceRef="report_preview_failure" targetRef="preview_stopped" />
+    <sequenceFlow id="retry_gw-report_preview_failure" name="Нет" sourceRef="retry_gw" targetRef="report_preview_failure">
+      <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="preview_failed-retry_gw" sourceRef="preview_failed" targetRef="retry_gw" />
+    <sequenceFlow id="prepare_edit-merge-prepare_edit" sourceRef="prepare_edit-merge" targetRef="prepare_edit" />
+  </process>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_Collaboration_1">
+    <bpmndi:BPMNPlane id="BPMNPlane_Collaboration_1" bpmnElement="Collaboration_1">
+      <bpmndi:BPMNShape id="BPMNShape_edit_pool" bpmnElement="edit_pool" isHorizontal="true">
+        <dc:Bounds x="80" y="80" width="2304" height="1040" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_owner" bpmnElement="owner" isHorizontal="true">
+        <dc:Bounds x="110" y="80" width="2274" height="240" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_claude" bpmnElement="claude" isHorizontal="true">
+        <dc:Bounds x="110" y="320" width="2274" height="560" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_modeler" bpmnElement="modeler" isHorizontal="true">
+        <dc:Bounds x="110" y="880" width="2274" height="240" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_requested" bpmnElement="edit_requested">
+        <dc:Bounds x="150" y="182" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="128" y="223" width="81" height="42" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_prepare_edit-merge" bpmnElement="prepare_edit-merge" isMarkerVisible="true">
+        <dc:Bounds x="286" y="975" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_prepare_edit" bpmnElement="prepare_edit">
+        <dc:Bounds x="436" y="960" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_preview_edit" bpmnElement="preview_edit">
+        <dc:Bounds x="972" y="400" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_review_edit" bpmnElement="review_edit">
+        <dc:Bounds x="1172" y="160" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_gw" bpmnElement="edit_gw" isMarkerVisible="true">
+        <dc:Bounds x="1397" y="175" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1352" y="230" width="60" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_render_model" bpmnElement="render_model">
+        <dc:Bounds x="1908" y="400" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_model_changed" bpmnElement="model_changed">
+        <dc:Bounds x="2140" y="422" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2128" y="463" width="60" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_report_render_failure" bpmnElement="report_render_failure">
+        <dc:Bounds x="2108" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_render_stopped" bpmnElement="render_stopped">
+        <dc:Bounds x="2308" y="582" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2294" y="623" width="64" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_discard_edit" bpmnElement="discard_edit">
+        <dc:Bounds x="1572" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_rejected" bpmnElement="edit_rejected">
+        <dc:Bounds x="1772" y="582" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1757" y="623" width="67" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_report_edit_failure" bpmnElement="report_edit_failure">
+        <dc:Bounds x="636" y="560" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_failed" bpmnElement="edit_failed">
+        <dc:Bounds x="836" y="582" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="810" y="623" width="88" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_retry_gw" bpmnElement="retry_gw" isMarkerVisible="true">
+        <dc:Bounds x="1197" y="735" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1183" y="702" width="78" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_report_preview_failure" bpmnElement="report_preview_failure">
+        <dc:Bounds x="1372" y="720" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_preview_stopped" bpmnElement="preview_stopped">
+        <dc:Bounds x="1604" y="742" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1590" y="783" width="64" height="42" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_render_failed" bpmnElement="render_failed">
+        <dc:Bounds x="1940" y="462" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1886" y="503" width="64" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_modeler_stopped" bpmnElement="modeler_stopped">
+        <dc:Bounds x="468" y="1022" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="449" y="1083" width="74" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_preview_failed" bpmnElement="preview_failed">
+        <dc:Bounds x="1004" y="462" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="950" y="503" width="64" height="42" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_requested-prepare_edit" bpmnElement="edit_requested-prepare_edit">
+        <di:waypoint x="186" y="200" />
+        <di:waypoint x="311" y="200" />
+        <di:waypoint x="311" y="975" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_prepare_edit-preview_edit" bpmnElement="prepare_edit-preview_edit">
+        <di:waypoint x="486" y="960" />
+        <di:waypoint x="486" y="440" />
+        <di:waypoint x="972" y="440" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_preview_edit-review_edit" bpmnElement="preview_edit-review_edit">
+        <di:waypoint x="1072" y="440" />
+        <di:waypoint x="1222" y="440" />
+        <di:waypoint x="1222" y="240" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_review_edit-edit_gw" bpmnElement="review_edit-edit_gw">
+        <di:waypoint x="1272" y="200" />
+        <di:waypoint x="1397" y="200" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_render_model-model_changed" bpmnElement="render_model-model_changed">
+        <di:waypoint x="2008" y="440" />
+        <di:waypoint x="2140" y="440" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_gw-render_model" bpmnElement="edit_gw-render_model">
+        <di:waypoint x="1447" y="200" />
+        <di:waypoint x="1958" y="200" />
+        <di:waypoint x="1958" y="400" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1694" y="178" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_prepare_edit-merge-prepare_edit" bpmnElement="prepare_edit-merge-prepare_edit">
+        <di:waypoint x="336" y="1000" />
+        <di:waypoint x="436" y="1000" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_retry_gw-prepare_edit" bpmnElement="retry_gw-prepare_edit">
+        <di:waypoint x="1222" y="785" /><di:waypoint x="1222" y="1080" /><di:waypoint x="311" y="1080" /><di:waypoint x="311" y="1025" /><bpmndi:BPMNLabel>
+          <dc:Bounds x="1228" y="925.5" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_gw-discard_edit" bpmnElement="edit_gw-discard_edit">
+        <di:waypoint x="1422" y="225" />
+        <di:waypoint x="1422" y="600" />
+        <di:waypoint x="1572" y="600" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1427" y="406" width="25" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_report_render_failure-render_stopped" bpmnElement="report_render_failure-render_stopped">
+        <di:waypoint x="2208" y="600" />
+        <di:waypoint x="2308" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_discard_edit-edit_rejected" bpmnElement="discard_edit-edit_rejected">
+        <di:waypoint x="1672" y="600" />
+        <di:waypoint x="1772" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_report_edit_failure-edit_failed" bpmnElement="report_edit_failure-edit_failed">
+        <di:waypoint x="736" y="600" />
+        <di:waypoint x="836" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_report_preview_failure-preview_stopped" bpmnElement="report_preview_failure-preview_stopped">
+        <di:waypoint x="1472" y="760" />
+        <di:waypoint x="1604" y="760" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_retry_gw-report_preview_failure" bpmnElement="retry_gw-report_preview_failure">
+        <di:waypoint x="1247" y="760" />
+        <di:waypoint x="1372" y="760" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="1297" y="738" width="25" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_render_failed-report_render_failure" bpmnElement="render_failed-report_render_failure">
+        <di:waypoint x="1958" y="498" />
+        <di:waypoint x="1958" y="600" />
+        <di:waypoint x="2108" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_modeler_stopped-report_edit_failure" bpmnElement="modeler_stopped-report_edit_failure">
+        <di:waypoint x="486" y="1058" />
+        <di:waypoint x="486" y="1078" />
+        <di:waypoint x="616" y="1078" />
+        <di:waypoint x="616" y="600" />
+        <di:waypoint x="636" y="600" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_preview_failed-retry_gw" bpmnElement="preview_failed-retry_gw">
+        <di:waypoint x="1022" y="498" />
+        <di:waypoint x="1022" y="760" />
+        <di:waypoint x="1197" y="760" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_gw-prepare_edit" bpmnElement="edit_gw-prepare_edit">
+        <di:waypoint x="1422" y="175" />
+        <di:waypoint x="1422" y="140" />
+        <di:waypoint x="311" y="140" />
+        <di:waypoint x="311" y="975" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="830" y="118" width="74" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+</definitions>

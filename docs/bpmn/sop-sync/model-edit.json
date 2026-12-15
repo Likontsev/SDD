@@ -1,0 +1,186 @@
+{
+  "process": [
+    {
+      "type": "pool",
+      "id": "edit_pool",
+      "process_id": "model_edit",
+      "label": "Правка модели по SOP",
+      "lanes": [
+        {
+          "id": "owner",
+          "label": "Владелец процесса"
+        },
+        {
+          "id": "claude",
+          "label": "Claude (скилл SOP)"
+        },
+        {
+          "id": "modeler",
+          "label": "sop-modeler"
+        }
+      ],
+      "process": [
+        {
+          "type": "startEvent",
+          "id": "edit_requested",
+          "label": "Принято предложение по модели",
+          "lane_id": "owner"
+        },
+        {
+          "type": "serviceTask",
+          "id": "prepare_edit",
+          "label": "Подготовить правку модели",
+          "lane_id": "modeler",
+          "boundary_events": [
+            {
+              "type": "boundaryEvent",
+              "id": "modeler_stopped",
+              "label": "Агент остановлен",
+              "eventDefinition": "errorEventDefinition",
+              "cancel_activity": true,
+              "path": [
+                {
+                  "type": "sendTask",
+                  "id": "report_edit_failure",
+                  "label": "Показать причину остановки",
+                  "lane_id": "claude"
+                },
+                {
+                  "type": "endEvent",
+                  "id": "edit_failed",
+                  "label": "Правка не подготовлена",
+                  "lane_id": "claude"
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "scriptTask",
+          "id": "preview_edit",
+          "label": "Показать правку и влияние",
+          "lane_id": "claude",
+          "boundary_events": [
+            {
+              "type": "boundaryEvent",
+              "id": "preview_failed",
+              "label": "Правка не прошла проверку",
+              "eventDefinition": "errorEventDefinition",
+              "cancel_activity": true,
+              "path": [
+                {
+                  "type": "exclusiveGateway",
+                  "id": "retry_gw",
+                  "label": "Меньше трёх попыток?",
+                  "has_join": false,
+                  "lane_id": "claude",
+                  "branches": [
+                    {
+                      "condition": "Да",
+                      "path": [],
+                      "next": "prepare_edit"
+                    },
+                    {
+                      "condition": "Нет",
+                      "path": [
+                        {
+                          "type": "sendTask",
+                          "id": "report_preview_failure",
+                          "label": "Показать ошибки проверки",
+                          "lane_id": "claude"
+                        },
+                        {
+                          "type": "endEvent",
+                          "id": "preview_stopped",
+                          "label": "Правка не прошла проверку",
+                          "lane_id": "claude"
+                        }
+                      ]
+                    }
+                  ]
+                }
+              ]
+            }
+          ]
+        },
+        {
+          "type": "userTask",
+          "id": "review_edit",
+          "label": "Проверить правку",
+          "lane_id": "owner"
+        },
+        {
+          "type": "exclusiveGateway",
+          "id": "edit_gw",
+          "label": "Правку принять?",
+          "has_join": false,
+          "lane_id": "owner",
+          "branches": [
+            {
+              "condition": "Да",
+              "path": [
+                {
+                  "type": "serviceTask",
+                  "id": "render_model",
+                  "label": "Перерисовать модель",
+                  "lane_id": "claude",
+                  "boundary_events": [
+                    {
+                      "type": "boundaryEvent",
+                      "id": "render_failed",
+                      "label": "Запись не удалась",
+                      "eventDefinition": "errorEventDefinition",
+                      "cancel_activity": true,
+                      "path": [
+                        {
+                          "type": "sendTask",
+                          "id": "report_render_failure",
+                          "label": "Показать ошибку записи",
+                          "lane_id": "claude"
+                        },
+                        {
+                          "type": "endEvent",
+                          "id": "render_stopped",
+                          "label": "Модель не изменена",
+                          "lane_id": "claude"
+                        }
+                      ]
+                    }
+                  ]
+                },
+                {
+                  "type": "endEvent",
+                  "id": "model_changed",
+                  "label": "Модель изменена",
+                  "lane_id": "claude"
+                }
+              ]
+            },
+            {
+              "condition": "Доработать",
+              "path": [],
+              "next": "prepare_edit"
+            },
+            {
+              "condition": "Нет",
+              "path": [
+                {
+                  "type": "serviceTask",
+                  "id": "discard_edit",
+                  "label": "Удалить черновик правки",
+                  "lane_id": "claude"
+                },
+                {
+                  "type": "endEvent",
+                  "id": "edit_rejected",
+                  "label": "Правка отклонена",
+                  "lane_id": "claude"
+                }
+              ]
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}
