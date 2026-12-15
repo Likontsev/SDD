@@ -1,12 +1,42 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { buildSnapshot } from './sop-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
-const exampleModel = readFileSync(join(here, '..', 'references', 'example', 'refund_process.json'), 'utf8');
+const exampleDir = join(here, '..', 'references', 'example');
+const exampleModel = readFileSync(join(exampleDir, 'refund_process.json'), 'utf8');
+const exampleSop = readFileSync(join(exampleDir, 'refund_process.md'), 'utf8');
+const script = join(here, 'process-snapshot.mjs');
+
+const tmp = mkdtempSync(join(tmpdir(), 'process-snapshot-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+// Copies the example SOP and model (or the given texts) into a new temporary directory.
+function exampleCopy({ sop = exampleSop, model = exampleModel } = {}) {
+  const dir = mkdtempSync(join(tmp, 'case-'));
+  writeFileSync(join(dir, 'refund_process.md'), sop);
+  writeFileSync(join(dir, 'refund_process.json'), model);
+  return { dir, sopPath: join(dir, 'refund_process.md'), jsonPath: join(dir, 'refund_process.process.json') };
+}
+
+function rehash(sopText, modelText) {
+  const hash = createHash('sha256').update(modelText.replace(/\r\n/g, '\n')).digest('hex');
+  return sopText.replace(/^bpmn_sha256: .*$/m, `bpmn_sha256: ${hash}`);
+}
+
+function hasStack(output) {
+  return /\n\s+at /.test(output);
+}
+
+function runCli(...args) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+}
 
 test('snapshot: pool, lanes and other pools as participants', () => {
   const snapshot = buildSnapshot(JSON.parse(exampleModel), 'refund_process');
@@ -319,4 +349,42 @@ test('snapshot: a subprocess keeps its data_inputs and data_outputs', () => {
     id: 'billing', type: 'subProcess', label: 'Billing', container: 'p', previous: null,
     data_inputs: ['invoice'], data_outputs: ['receipt'],
   }));
+});
+
+test('CLI creates process.json next to the SOP with the snapshot and empty facts and questions', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, `${jsonPath}\n`);
+  assert.equal(run.stderr, '');
+  const written = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  assert.deepEqual(written, {
+    process_id: 'refund_process',
+    bpmn: 'refund_process.json',
+    bpmn_sha256: '95a0642b120cf7a7c2ce97bb25118b5ab6ddb630b0af7e1ff8e8806b00a09751',
+    snapshot: buildSnapshot(JSON.parse(exampleModel), 'refund_process'),
+    facts: [],
+    questions: [],
+  });
+});
+
+test('CLI writes the canonical form: fixed key order, indent 2, LF, no BOM, one trailing newline', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  runCli(sopPath);
+  const text = readFileSync(jsonPath, 'utf8');
+  assert.deepEqual(Object.keys(JSON.parse(text)),
+    ['process_id', 'bpmn', 'bpmn_sha256', 'snapshot', 'facts', 'questions']);
+  assert.equal(text, JSON.stringify(JSON.parse(text), null, 2) + '\n');
+  assert.ok(!text.includes('\r'));
+  assert.ok(!text.startsWith('\uFEFF'));
+});
+
+test('CLI derives the process.json path from the SOP path only', () => {
+  const { dir } = exampleCopy();
+  const noSuffix = join(dir, 'refund');
+  writeFileSync(noSuffix, exampleSop);
+  const run = runCli(noSuffix);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, `${noSuffix}.process.json\n`);
+  assert.ok(existsSync(`${noSuffix}.process.json`));
 });

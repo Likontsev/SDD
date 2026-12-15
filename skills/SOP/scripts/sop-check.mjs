@@ -16,7 +16,7 @@ const KNOWN_TYPES = new Set([
   'boundaryEvent', 'exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'textAnnotation', 'association',
 ]);
 const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
-const MAX_MODEL_BYTES = 5 * 1024 * 1024;
+export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -178,7 +178,7 @@ function isAbsolutePath(path) {
   return win32.isAbsolute(path) || /^[A-Za-z]:/.test(path);
 }
 
-function frontMatterProblem(sop) {
+export function frontMatterProblem(sop) {
   if (!sop) return 'нет front matter: файл должен начинаться со строки --- и блока ключ: значение';
   const absent = REQUIRED_KEYS.filter((key) => !sop.meta[key]);
   if (absent.length) return `в front matter нет ключей: ${absent.join(', ')}`;
@@ -189,7 +189,7 @@ function frontMatterProblem(sop) {
   return null;
 }
 
-function sha256(text) {
+export function sha256(text) {
   return createHash('sha256').update(text.replace(/\r\n/g, '\n')).digest('hex');
 }
 
@@ -241,7 +241,7 @@ export function checkText(sopText, modelText) {
 }
 
 // Reads a regular file of at most maxBytes. Returns { text } or { problem } without throwing.
-function readRegularFile(path, maxBytes = Infinity) {
+export function readRegularFile(path, maxBytes = Infinity) {
   try {
     const stat = statSync(path);
     if (!stat.isFile()) return { problem: `${path} - не обычный файл` };
