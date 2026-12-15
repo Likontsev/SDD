@@ -330,9 +330,21 @@ function isDate(value) {
   return !Number.isNaN(date.getTime()) && date.toISOString().slice(0, 10) === value;
 }
 
+// Valid about values: process and the ids of elements and lanes of a snapshot. A malformed snapshot
+// (or none, when the model has no pool of the SOP) adds no ids.
+function aboutIds(snapshot) {
+  const ids = new Set(['process']);
+  for (const part of ['elements', 'lanes']) {
+    const items = snapshot !== null && typeof snapshot === 'object' ? snapshot[part] : undefined;
+    if (!Array.isArray(items)) continue;
+    for (const item of items) if (typeof item?.id === 'string') ids.add(item.id);
+  }
+  return ids;
+}
+
 // Checks level, facts and questions of process.json. One line per violation, named by the id of the fact
 // or question (its place in the array when the id is missing or not safe) and key names, never by values.
-function contentLines(content) {
+function contentLines(content, about) {
   const lines = [];
   if (!hasKey(content, 'level')) lines.push('process.json: нет ключа level');
   else if (content.level !== 1 && content.level !== 2) lines.push('process.json: level не 1 и не 2');
@@ -386,6 +398,7 @@ function contentLines(content) {
         else if (seen.has(item.id)) repeated.add(item.id);
         else seen.add(item.id);
       }
+      if (hasKey(item, 'about') && !about.has(item.about)) line('about не process и не id элемента или дорожки снимка');
       check(item, line);
     });
     for (const id of repeated) lines.push(`process.json: ${id} - id повторяется`);
@@ -418,11 +431,14 @@ function checkCompanion(path, meta, modelText) {
     : content[key] === meta[key]);
   for (const key of REQUIRED_KEYS) if (!same(key)) lines.push(`process.json отстаёт от SOP: ${key}`);
   // With an outdated model hash the SOP is already reported, and the old snapshot is the base for the next one.
+  // about is checked against the snapshot of the current model, or against the stored one when the hash is old.
+  let snapshot = content.snapshot;
   if (sha256(modelText) === meta.bpmn_sha256.toLowerCase()) {
     const model = JSON.parse(modelText.replace(/^\uFEFF/, ''));
-    lines.push(...snapshotLines(content.snapshot, buildSnapshot(model, meta.process_id)));
+    snapshot = buildSnapshot(model, meta.process_id);
+    lines.push(...snapshotLines(content.snapshot, snapshot));
   }
-  lines.push(...contentLines(content));
+  lines.push(...contentLines(content, aboutIds(snapshot)));
   return { code: lines.length ? 1 : 0, lines, warnings: [] };
 }
 

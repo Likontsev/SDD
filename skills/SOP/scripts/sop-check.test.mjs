@@ -968,3 +968,103 @@ test('open question with answer or date is reported with the question id and the
     }
   }
 });
+
+const ABOUT_LINE = 'about не process и не id элемента или дорожки снимка';
+
+test('about that is not process, an element id or a lane id is reported with the fact or question id', () => {
+  for (const about of ['ghost_task', 'shop', 'customer', 'request_msg', 'Process', 42, null]) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      content.facts[2].about = about;
+      content.questions[3].about = about;
+    })));
+    assert.equal(result.code, 1, `${about}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [`process.json: F3 - ${ABOUT_LINE}`, `process.json: Q4 - ${ABOUT_LINE}`]);
+  }
+});
+
+test('about that is process, a lane id or an element id passes', () => {
+  for (const about of ['process', 'support', 'billing', 'approved_gw', 'refund_failed', 'rejected']) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      content.facts[2].about = about;
+      content.questions[3].about = about;
+    })));
+    assert.equal(result.code, 0, `${about}: ${result.lines.join('\n')}`);
+  }
+});
+
+test('about may name a data object or a data store of the snapshot', () => {
+  const from = '{"type": "userTask", "id": "review_request", "label": "Review request", "lane_id": "support",';
+  assert.ok(exampleModel.includes(from), 'fixture no longer contains the review_request node');
+  const model = exampleModel.replace(from,
+    '{"type": "dataObject", "id": "request_doc", "label": "Refund request", "lane_id": "support"},\n'
+    + '     {"type": "dataStore", "id": "orders_db", "label": "Orders", "lane_id": "billing"},\n'
+    + `     ${from} "data_inputs": ["request_doc"], "data_outputs": ["orders_db"],`);
+  const companion = companionWith((content) => {
+    content.bpmn_sha256 = createHash('sha256').update(model.replace(/\r\n/g, '\n')).digest('hex');
+    content.snapshot = buildSnapshot(JSON.parse(model), 'refund_process');
+    content.facts[2].about = 'request_doc';
+    content.questions[3].about = 'orders_db';
+  });
+  const result = checkFile(companionDir(companion, { sop: rehash(exampleSop, model), model }));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('with the model hash of the SOP, about is checked against the snapshot of the model, not of the file', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements.push({ id: 'ghost_task', type: 'userTask', label: 'Ghost', container: 'shop' });
+    content.facts[2].about = 'ghost_task';
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, [
+    'process.json: снимок расходится с моделью: пропали из модели: ghost_task',
+    `process.json: F3 - ${ABOUT_LINE}`,
+  ]);
+});
+
+test('with another model hash, about is checked against the snapshot of the file', () => {
+  const model = exampleModel.replace('"label": "Send rejection"', '"label": "Notify the customer"');
+  assert.notEqual(model, exampleModel, 'fixture no longer contains the label');
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements.push({ id: 'ghost_task', type: 'userTask', label: 'Ghost', container: 'shop' });
+    content.facts[2].about = 'ghost_task';
+    content.questions[3].about = 'phantom';
+  }), { model }));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  const own = result.lines.filter((line) => line.startsWith('process.json'));
+  assert.deepEqual(own, [`process.json: Q4 - ${ABOUT_LINE}`]);
+});
+
+test('with another model hash and a malformed snapshot in the file, only process is a valid about', () => {
+  const model = exampleModel.replace('"label": "Send rejection"', '"label": "Notify the customer"');
+  assert.notEqual(model, exampleModel, 'fixture no longer contains the label');
+  const snapshots = [null, 'snapshot', [], { elements: 'x', lanes: {} }, { elements: [null, 42, { id: 7 }], lanes: [null] }];
+  for (const snapshot of snapshots) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      content.snapshot = snapshot;
+      content.facts = content.facts.slice(0, 2);
+      content.questions = content.questions.slice(2, 4);
+    }), { model }));
+    assert.equal(result.code, 1, result.lines.join('\n'));
+    const own = result.lines.filter((line) => line.startsWith('process.json'));
+    assert.deepEqual(own, [`process.json: F2 - ${ABOUT_LINE}`, `process.json: Q4 - ${ABOUT_LINE}`],
+      JSON.stringify(snapshot));
+  }
+});
+
+test('model without the pool of the SOP: only process is a valid about', () => {
+  const model = exampleModel.replace('"process_id": "refund_process"', '"process_id": "other_process"');
+  assert.notEqual(model, exampleModel, 'fixture no longer contains the process_id');
+  const companion = companionWith((content) => {
+    content.bpmn_sha256 = createHash('sha256').update(model.replace(/\r\n/g, '\n')).digest('hex');
+    content.facts = content.facts.slice(0, 2);
+    content.questions = content.questions.slice(2, 4);
+  });
+  const result = checkFile(companionDir(companion, { sop: rehash(exampleSop, model), model }));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  const own = result.lines.filter((line) => line.startsWith('process.json'));
+  assert.deepEqual(own, [
+    'process.json: снимок расходится с моделью: часть pool',
+    `process.json: F2 - ${ABOUT_LINE}`,
+    `process.json: Q4 - ${ABOUT_LINE}`,
+  ]);
+});
