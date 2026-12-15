@@ -1,10 +1,17 @@
+#!/usr/bin/env node
 // sop-impact: what changed between the model snapshot stored in process.json and the current model,
 // and which SOP sections, facts and questions the changes touch.
+// Usage: node sop-impact.mjs <path to SOP.md>
+// Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout.
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
 // Report lines name ids, field and part names, types, section numbers, fact and question ids and statuses only:
 // labels and texts of the model and process.json are untrusted data and never reach the output.
-// The module only exports pure functions; importing it runs nothing.
+// Importing the module runs nothing: the CLI runs only when this file is the script node was started with.
+import { realpathSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import { buildSnapshot, parseSop, readRegularFile, processJsonPath, MAX_MODEL_BYTES } from './sop-check.mjs';
 
 // Ids reach the output only in this form, as in sop-check; another id is replaced by its place in the array.
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -224,4 +231,22 @@ export function formatReport(changes, entries, level) {
       `about ${entry.aboutPlace ?? entry.about} (${entry.change})`,
     ].join(' | ')),
   ];
+}
+
+// Reads the SOP, the stored snapshot and the model and compares them. Returns { code, lines }.
+function impact(sopPath) {
+  const sop = parseSop(readRegularFile(sopPath, MAX_MODEL_BYTES).text);
+  const content = JSON.parse(readRegularFile(processJsonPath(sopPath), MAX_MODEL_BYTES).text.replace(/^\uFEFF/, ''));
+  const modelPath = resolve(dirname(sopPath), sop.meta.bpmn);
+  const model = JSON.parse(readRegularFile(modelPath, MAX_MODEL_BYTES).text.replace(/^\uFEFF/, ''));
+  const changes = diffSnapshots(content.snapshot, buildSnapshot(model, sop.meta.process_id));
+  if (!changes.length) return { code: 0, lines: ['Изменений нет'] };
+  return { code: 1, lines: formatReport(changes, relatedEntries(changes, content.facts, content.questions), content.level) };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+if (isMain) {
+  const result = impact(process.argv[2]);
+  console.log(result.lines.join('\n'));
+  process.exitCode = result.code;
 }

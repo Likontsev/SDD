@@ -1,8 +1,10 @@
-import test from 'node:test';
+import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { spawnSync } from 'node:child_process';
 import { buildSnapshot } from './sop-check.mjs';
 import { SECTIONS, filterLevel, diffSnapshots, relatedEntries, formatReport } from './sop-impact.mjs';
 
@@ -422,4 +424,58 @@ test('report: labels, texts, unsafe ids, types and keys from the snapshots and f
     'пересмотреть | Q19 | open | about lanes[2] (изменён)',
   ]);
   assert.ok(!lines.join('\n').includes('SECRET'));
+});
+
+// CLI: node sop-impact.mjs <SOP.md> [--model <path to .json>], run in a new temporary directory per case.
+const exampleSop = readFileSync(join(exampleDir, 'refund_process.md'), 'utf8');
+const script = join(here, 'sop-impact.mjs');
+const tmp = mkdtempSync(join(tmpdir(), 'sop-impact-'));
+after(() => rmSync(tmp, { recursive: true, force: true }));
+
+// Copies the example SOP, model and process.json (or the given texts) into a new temporary directory.
+function exampleCopy({ sop = exampleSop, model = exampleModel, companion = exampleCompanion } = {}) {
+  const dir = mkdtempSync(join(tmp, 'case-'));
+  writeFileSync(join(dir, 'refund_process.md'), sop);
+  writeFileSync(join(dir, 'refund_process.json'), model);
+  if (companion !== null) writeFileSync(join(dir, 'refund_process.process.json'), companion);
+  return {
+    dir,
+    sopPath: join(dir, 'refund_process.md'),
+    modelPath: join(dir, 'refund_process.json'),
+    jsonPath: join(dir, 'refund_process.process.json'),
+  };
+}
+
+// The example model after one edit made in memory, as JSON text.
+function editedModel(edit) {
+  const model = JSON.parse(exampleModel);
+  edit(model);
+  return JSON.stringify(model, null, 2);
+}
+
+function runCli(...args) {
+  return spawnSync(process.execPath, [script, ...args], { encoding: 'utf8' });
+}
+
+test('CLI: a model equal to the snapshot is code 0 with the single line "Изменений нет"', () => {
+  const { sopPath } = exampleCopy();
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, 'Изменений нет\n');
+  assert.equal(run.stderr, '');
+});
+
+test('CLI: a changed model is code 1 with the report lines in stdout', () => {
+  const model = editedModel((model) => { node(model, 'review_request').label = 'Check request'; });
+  const { sopPath } = exampleCopy({ model });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.stdout, [
+    'изменён | review_request | label | разделы 8, 12',
+    'пересмотреть | F3 | проверить | about review_request (изменён)',
+    'пересмотреть | Q1 | open | about review_request (изменён)',
+    'пересмотреть | Q11 | open | about review_request (изменён)',
+    '',
+  ].join('\n'));
+  assert.equal(run.stderr, '');
 });
