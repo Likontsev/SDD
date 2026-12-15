@@ -60,6 +60,8 @@ export function collectModel(model, warn = (message) => console.error(message), 
 
 // Artifacts that are not process elements: they stay out of the snapshot and out of sequences.
 const SNAPSHOT_SKIPPED = new Set(['textAnnotation', 'association']);
+// Data nodes sit in a process next to flow nodes: they are elements of the snapshot but not part of a sequence.
+const DATA_TYPES = new Set(['dataObject', 'dataStore']);
 
 // Builds an object with keys in the given order, leaving out undefined, empty strings and empty arrays.
 // false and null are kept: cancel_activity: false and previous: null carry meaning.
@@ -80,7 +82,9 @@ export function buildSnapshot(model, processId) {
   const pool = top.find((node) => node.type === 'pool' && node.process_id === processId);
   if (!pool) return null;
   const elements = [];
-  const firstOf = (path = []) => path.find((node) => !SNAPSHOT_SKIPPED.has(node.type))?.id;
+  const inSequence = (node) => !SNAPSHOT_SKIPPED.has(node.type) && !DATA_TYPES.has(node.type);
+  const firstOf = (path = []) => path.find(inSequence)?.id;
+  const hasData = (node) => TASK_TYPES.has(node.type) || node.type === 'subProcess';
   // place is { container, previous } for a node of a sequence and { attached_to } for a boundary event.
   const element = (node, place) => compact([
     ['id', node.id], ['type', node.type], ['label', node.label], ['lane', node.lane_id],
@@ -92,6 +96,8 @@ export function buildSnapshot(model, processId) {
     ['attached_to', place.attached_to], ['cancel_activity', node.cancel_activity],
     ['timer', node.timer && Object.fromEntries(Object.keys(node.timer).sort().map((key) => [key, node.timer[key]]))],
     ['next', node.next],
+    ['data_inputs', hasData(node) && node.data_inputs ? [...node.data_inputs] : undefined],
+    ['data_outputs', hasData(node) && node.data_outputs ? [...node.data_outputs] : undefined],
   ]);
   // Walks one sequence: every flow node in it gets the container id and the id of the node before it.
   // The order of nested walks is the one of collectModel: the node, its contents, branches, boundary events.
@@ -99,6 +105,10 @@ export function buildSnapshot(model, processId) {
     let previous = null;
     for (const node of nodes) {
       if (SNAPSHOT_SKIPPED.has(node.type)) continue;
+      if (DATA_TYPES.has(node.type)) {
+        elements.push(element(node, { container }));
+        continue;
+      }
       elements.push(element(node, { container, previous }));
       previous = node.id;
       const collapsed = node.type === 'subProcess' && node.expanded === false;
@@ -111,13 +121,19 @@ export function buildSnapshot(model, processId) {
     }
   };
   walk(pool.process, pool.id);
+  const own = new Set([pool.id, ...elements.map((element) => element.id)]);
+  const pools = top.filter((node) => node.type === 'pool');
   return {
     pool: compact([['id', pool.id], ['label', pool.label], ['process_id', pool.process_id]]),
     lanes: (pool.lanes ?? []).map((lane) => compact([['id', lane.id], ['label', lane.label]])),
-    participants: top.filter((node) => node.type === 'pool' && node !== pool)
+    participants: pools.filter((other) => other !== pool)
       .map((other) => compact([['id', other.id], ['label', other.label]])),
     elements,
-    message_flows: [],
+    message_flows: pools.flatMap((each) => each.message_flows ?? [])
+      .filter((flow) => own.has(flow.source_ref) || own.has(flow.target_ref))
+      .map((flow) => compact([
+        ['id', flow.id], ['source_ref', flow.source_ref], ['target_ref', flow.target_ref], ['label', flow.label],
+      ])),
   };
 }
 

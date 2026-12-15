@@ -119,3 +119,70 @@ test('snapshot: parallel and empty branches, subprocesses, annotations and unkno
   assert.equal(byId.mystery.previous, 'notify_gw');
   assert.equal(byId.done.previous, 'mystery');
 });
+
+// Three pools: shop has a data store, a data object and a task in a gateway branch that reads and writes them.
+function modelWithData() {
+  return { process: [
+    { type: 'pool', id: 'customer', process_id: 'customer_process', label: 'Customer',
+      process: [{ type: 'task', id: 'customer_task', label: 'Wait' }],
+      message_flows: [
+        { id: 'request_msg', source_ref: 'customer', target_ref: 'start', label: 'Request' },
+        { id: 'chat_msg', source_ref: 'customer_task', target_ref: 'warehouse', label: 'Chat' },
+      ] },
+    { type: 'pool', id: 'shop', process_id: 'shop_process', label: 'Shop', process: [
+      { type: 'dataStore', id: 'crm', label: 'CRM' },
+      { type: 'startEvent', id: 'start', label: 'Order received' },
+      { type: 'exclusiveGateway', id: 'gw', label: 'In stock?', branches: [
+        { condition: 'Yes', path: [
+          { type: 'dataObject', id: 'order_form', label: 'Order form' },
+          { type: 'userTask', id: 'check', label: 'Check order', data_inputs: ['order_form', 'crm'], data_outputs: ['crm'] },
+        ] },
+        { condition: 'No', path: [{ type: 'endEvent', id: 'no_stock' }] },
+      ] },
+      { type: 'endEvent', id: 'done' },
+    ] },
+    { type: 'pool', id: 'warehouse', process_id: 'warehouse_process', label: 'Warehouse', process: [],
+      message_flows: [{ target_ref: 'warehouse', label: 'Pick list', source_ref: 'check', id: 'pick_msg' }] },
+  ] };
+}
+
+test('snapshot: data objects and data stores are elements with common fields only, outside sequences', () => {
+  const { elements } = buildSnapshot(modelWithData(), 'shop_process');
+  const byId = Object.fromEntries(elements.map((element) => [element.id, element]));
+  assert.deepEqual(elements.map((element) => element.id), ['crm', 'start', 'gw', 'order_form', 'check', 'no_stock', 'done']);
+  assert.equal(JSON.stringify(byId.crm), '{"id":"crm","type":"dataStore","label":"CRM","container":"shop"}');
+  assert.equal(JSON.stringify(byId.order_form),
+    '{"id":"order_form","type":"dataObject","label":"Order form","container":"gw"}');
+  assert.equal(byId.start.previous, null);
+  assert.equal(byId.check.previous, null);
+  assert.equal(JSON.stringify(byId.gw.branches),
+    '[{"condition":"Yes","first":"check"},{"condition":"No","first":"no_stock"}]');
+});
+
+test('snapshot: a task keeps its data_inputs and data_outputs as copies', () => {
+  const model = modelWithData();
+  const { elements } = buildSnapshot(model, 'shop_process');
+  const check = elements.find((element) => element.id === 'check');
+  assert.equal(JSON.stringify(check), JSON.stringify({
+    id: 'check', type: 'userTask', label: 'Check order', container: 'gw', previous: null,
+    data_inputs: ['order_form', 'crm'], data_outputs: ['crm'],
+  }));
+  check.data_inputs.push('changed');
+  assert.deepEqual(model.process[1].process[2].branches[0].path[1].data_inputs, ['order_form', 'crm']);
+});
+
+test('snapshot: other pools are participants only; message flows are the ones touching the pool', () => {
+  const snapshot = buildSnapshot(modelWithData(), 'shop_process');
+  assert.ok(!snapshot.elements.some((element) => element.id === 'customer_task'));
+  assert.equal(JSON.stringify(snapshot.participants),
+    '[{"id":"customer","label":"Customer"},{"id":"warehouse","label":"Warehouse"}]');
+  assert.equal(JSON.stringify(snapshot.message_flows), JSON.stringify([
+    { id: 'request_msg', source_ref: 'customer', target_ref: 'start', label: 'Request' },
+    { id: 'pick_msg', source_ref: 'check', target_ref: 'warehouse', label: 'Pick list' },
+  ]));
+});
+
+test('snapshot of the example keeps message flows of all pools that touch shop or its elements', () => {
+  const { message_flows } = buildSnapshot(JSON.parse(exampleModel), 'refund_process');
+  assert.deepEqual(message_flows.map((flow) => flow.id), ['request_msg', 'refund_msg', 'reject_msg']);
+});
