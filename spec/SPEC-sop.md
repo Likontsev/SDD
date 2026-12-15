@@ -1,6 +1,6 @@
 # Spec Delta: SOP по BPMN - V1
 
-Status: approved
+Status: implemented
 
 ## Objective
 
