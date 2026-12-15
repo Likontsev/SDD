@@ -671,3 +671,38 @@ test('model with dataObject and dataStore and its process.json: CLI exits 0 with
   assert.equal(run.stdout.trim(), 'OK');
   assert.equal(run.stderr, '');
 });
+
+test('values of process.json never reach stdout or stderr', () => {
+  const marker = 'LEAK_MARKER_7f3a';
+  const withMarker = (content) => {
+    content.facts[0].value = marker;
+    content.facts[0].source = marker;
+    content.questions[0].text = marker;
+    content.questions[0].closes = marker;
+    content.questions[0].answer = marker;
+    content.unknown_key = marker;
+    content.snapshot.extra_part = marker;
+  };
+  const cases = [
+    { code: 1, change: (content) => { content.process_id = marker; } },
+    { code: 1, change: (content) => { content.bpmn = marker; content.bpmn_sha256 = marker; } },
+    { code: 1, change: (content) => {
+      content.snapshot.elements.find((element) => element.id === 'review_request').label = marker;
+      content.snapshot.lanes[0].label = marker;
+    } },
+    { code: 2, change: (content) => { content.format = marker; } },
+  ];
+  for (const { code, change } of cases) {
+    const run = runCli(companionDir(companionWith((content) => {
+      withMarker(content);
+      change(content);
+    })));
+    assert.equal(run.status, code, `${run.stdout}${run.stderr}`);
+    assert.match(`${run.stdout}${run.stderr}`, /process\.json/);
+    assert.ok(!run.stdout.includes(marker), run.stdout);
+    assert.ok(!run.stderr.includes(marker), run.stderr);
+  }
+  const unparseable = runCli(companionDir(`{"format": "sop-process-spec/1", "facts": "${marker}"`));
+  assert.equal(unparseable.status, 2, unparseable.stderr);
+  assert.ok(!`${unparseable.stdout}${unparseable.stderr}`.includes(marker), unparseable.stderr);
+});
