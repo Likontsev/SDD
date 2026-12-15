@@ -451,3 +451,62 @@ test('SOP without process.json keeps code 0 and gives exactly one warning', () =
   assert.equal(run.stdout.trim(), 'OK');
   assert.equal(run.stderr.trim().split('\n').length, 1, run.stderr);
 });
+
+test('process.json that is a directory: CLI exits 2 without a stack', () => {
+  const sopPath = companionDir(null);
+  mkdirSync(join(dirname(sopPath), 'refund_process.process.json'));
+  const run = runCli(sopPath);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /refund_process\.process\.json/);
+  assert.match(run.stderr, /не обычный файл/);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+});
+
+test('process.json larger than 5 MB is code 2', () => {
+  const sopPath = companionDir(exampleCompanion + ' '.repeat(5 * 1024 * 1024));
+  const result = checkFile(sopPath);
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /refund_process\.process\.json/);
+  assert.match(result.lines.join('\n'), /5 МБ/);
+});
+
+test('process.json that is not JSON: CLI exits 2 without a stack', () => {
+  const run = runCli(companionDir('{"format": "sop-process-spec/1",'));
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /refund_process\.process\.json/);
+  assert.match(run.stderr, /не разбирается как JSON/);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+});
+
+test('process.json that is JSON but not an object is code 2', () => {
+  for (const text of ['null', '[]', '"sop-process-spec/1"', '42']) {
+    const result = checkFile(companionDir(text));
+    assert.equal(result.code, 2, `${text}: ${result.lines.join('\n')}`);
+    assert.match(result.lines.join('\n'), /refund_process\.process\.json/);
+  }
+});
+
+test('process.json with an unknown format is code 2', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.format = 'sop-process-spec/2'; })));
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /\bformat\b/);
+});
+
+test('process.json without format is code 2', () => {
+  const result = checkFile(companionDir(companionWith((content) => { delete content.format; })));
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /\bformat\b/);
+});
+
+test('process.json with a leading BOM is still read', () => {
+  const result = checkFile(companionDir(`\uFEFF${exampleCompanion}`));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('unreadable process.json is code 2 even when the SOP has mismatches of its own', () => {
+  const sop = broken('### escalate - Эскалировать руководителю\n', '');
+  const result = checkFile(companionDir('not json', { sop }));
+  assert.equal(result.code, 2);
+  assert.equal(result.lines.length, 1, result.lines.join('\n'));
+  assert.match(result.lines[0], /refund_process\.process\.json/);
+});

@@ -20,6 +20,7 @@ const KNOWN_TYPES = new Set([
 ]);
 export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
+const PROCESS_FORMAT = 'sop-process-spec/1';
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -266,6 +267,18 @@ function checkCompanion(path) {
   if (!existsSync(path)) {
     return { code: 0, lines: [], warnings: [`предупреждение: нет ${path}, снимок, факты и вопросы не проверены`] };
   }
+  const fail = (message) => ({ code: 2, lines: [message], warnings: [] });
+  const file = readRegularFile(path, MAX_MODEL_BYTES);
+  if (file.problem) return fail(file.problem);
+  let content;
+  try {
+    content = JSON.parse(file.text.replace(/^\uFEFF/, ''));
+  } catch {
+    // The parser message quotes the file content, so it is not printed.
+    return fail(`${path} не разбирается как JSON`);
+  }
+  if (!content || typeof content !== 'object' || Array.isArray(content)) return fail(`${path}: ожидается объект JSON`);
+  if (content.format !== PROCESS_FORMAT) return fail(`${path}: неизвестный format, ожидается ${PROCESS_FORMAT}`);
   return { code: 0, lines: [], warnings: [] };
 }
 
