@@ -5,7 +5,7 @@
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
 import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve, dirname, posix, win32 } from 'node:path';
+import { resolve, dirname, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const TASK_TYPES = new Set([
@@ -96,7 +96,7 @@ export function parseSop(text) {
 }
 
 function isAbsolutePath(path) {
-  return posix.isAbsolute(path) || win32.isAbsolute(path) || /^[A-Za-z]:/.test(path);
+  return win32.isAbsolute(path) || /^[A-Za-z]:/.test(path);
 }
 
 function frontMatterProblem(sop) {

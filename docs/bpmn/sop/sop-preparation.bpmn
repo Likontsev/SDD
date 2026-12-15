@@ -122,12 +122,12 @@
     </sequenceFlow>
     <sequenceFlow id="run_check-check_gw" sourceRef="run_check" targetRef="check_gw" />
     <sequenceFlow id="fix_mismatches-run_check" sourceRef="fix_mismatches" targetRef="run_check-merge" />
-    <sequenceFlow id="check_gw-fix_mismatches" name="Расхождения" sourceRef="check_gw" targetRef="fix_mismatches">
-      <conditionExpression xsi:type="tFormalExpression">Расхождения</conditionExpression>
+    <sequenceFlow id="check_gw-fix_mismatches" name="Расхождения или замечания" sourceRef="check_gw" targetRef="fix_mismatches">
+      <conditionExpression xsi:type="tFormalExpression">Расхождения или замечания</conditionExpression>
     </sequenceFlow>
     <sequenceFlow id="report_check_failure-check_stopped" sourceRef="report_check_failure" targetRef="check_stopped" />
-    <sequenceFlow id="check_gw-report_check_failure" name="Ошибка входа или 3 попытки" sourceRef="check_gw" targetRef="report_check_failure">
-      <conditionExpression xsi:type="tFormalExpression">Ошибка входа или 3 попытки</conditionExpression>
+    <sequenceFlow id="check_gw-report_check_failure" name="Ошибка, нет пула или 3 исправления" sourceRef="check_gw" targetRef="report_check_failure">
+      <conditionExpression xsi:type="tFormalExpression">Ошибка, нет пула или 3 исправления</conditionExpression>
     </sequenceFlow>
     <sequenceFlow id="check_gw-review_draft" name="Да" sourceRef="check_gw" targetRef="review_draft">
       <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
@@ -274,7 +274,7 @@
         <di:waypoint x="1772" y="876" />
         <di:waypoint x="1872" y="876" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1778" y="843" width="89" height="28" />
+          <dc:Bounds x="1782" y="829" width="81" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_draft_sop-merge-draft_sop" bpmnElement="draft_sop-merge-draft_sop">
@@ -310,7 +310,7 @@
         <di:waypoint x="1747" y="1436" />
         <di:waypoint x="1872" y="1436" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1752" y="1162" width="81" height="14" />
+          <dc:Bounds x="1752" y="1168" width="81" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_check_gw-review_draft" bpmnElement="check_gw-review_draft">

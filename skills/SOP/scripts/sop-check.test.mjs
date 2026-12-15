@@ -306,6 +306,29 @@ test('absolute bpmn path is refused (code 2)', () => {
   assert.match(result.lines.join('\n'), /bpmn/);
 });
 
+test('every absolute or drive-relative form of the bpmn path is refused (code 2)', () => {
+  for (const path of ['/abs/model.json', '\\abs\\model.json', 'C:model.json', 'C:\\abs\\model.json', '//host/share/model.json']) {
+    const result = checkText(exampleSop.replace(/^bpmn: .*$/m, `bpmn: ${path}`), exampleModel);
+    assert.equal(result.code, 2, `${path}: ${result.lines.join('\n')}`);
+  }
+});
+
+test('model of exactly 5 MB is still read', () => {
+  const dir = mkdtempSync(join(tmp, 'limit-'));
+  const head = '{"process": []}';
+  writeFileSync(join(dir, 'refund_process.json'), head + ' '.repeat(5 * 1024 * 1024 - head.length));
+  const sopPath = join(dir, 'refund_process.md');
+  writeFileSync(sopPath, exampleSop);
+  const result = checkFile(sopPath);
+  assert.notEqual(result.code, 2, result.lines.join('\n'));
+});
+
+test('fence indented by up to three spaces is still a fence', () => {
+  const sop = broken('### notify_rejected - ', '   ```\n### ghost_task - Призрак\n   ```\n\n### notify_rejected - ');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
 test('bpmn path without the .json suffix is refused (code 2)', () => {
   const dir = mkdtempSync(join(tmp, 'env-'));
   writeFileSync(join(dir, '.env'), exampleModel);

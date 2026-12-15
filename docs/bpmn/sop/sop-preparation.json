@@ -100,7 +100,7 @@
           "lane_id": "claude",
           "branches": [
             {
-              "condition": "Расхождения",
+              "condition": "Расхождения или замечания",
               "path": [
                 {
                   "type": "serviceTask",
@@ -112,7 +112,7 @@
               "next": "run_check"
             },
             {
-              "condition": "Ошибка входа или 3 попытки",
+              "condition": "Ошибка, нет пула или 3 исправления",
               "path": [
                 {
                   "type": "sendTask",
