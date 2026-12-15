@@ -27,6 +27,8 @@ const SNAPSHOT_PARTS = ['pool', 'lanes', 'participants', 'elements', 'message_fl
 // Ids from process.json and the model reach the output only in this form, other ids are replaced.
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const UNSAFE_ID = '<id не по шаблону>';
+const FACT_KEYS = ['id', 'about', 'kind', 'value', 'status', 'source'];
+const QUESTION_KEYS = ['id', 'block', 'about', 'text', 'closes', 'status'];
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -313,6 +315,46 @@ function elementLines(stored, built) {
   ].filter(Boolean);
 }
 
+function hasKey(object, key) {
+  return Object.prototype.hasOwnProperty.call(object, key);
+}
+
+// Checks level, facts and questions of process.json. One line per violation, named by the id of the fact
+// or question (its place in the array when the id is missing or not safe) and key names, never by values.
+function contentLines(content) {
+  const lines = [];
+  if (!hasKey(content, 'level')) lines.push('process.json: нет ключа level');
+  else if (content.level !== 1 && content.level !== 2) lines.push('process.json: level не 1 и не 2');
+  const lists = [
+    { name: 'facts', prefix: 'F', keys: FACT_KEYS },
+    { name: 'questions', prefix: 'Q', keys: QUESTION_KEYS },
+  ];
+  for (const { name, prefix, keys } of lists) {
+    const items = content[name];
+    if (!Array.isArray(items)) {
+      lines.push(`process.json: ${name} не массив`);
+      continue;
+    }
+    const pattern = new RegExp(`^${prefix}[1-9][0-9]*$`);
+    const seen = new Set();
+    const repeated = new Set();
+    items.forEach((item, index) => {
+      const object = item !== null && typeof item === 'object' && !Array.isArray(item);
+      let label = `${name}[${index}]`;
+      if (object && hasKey(item, 'id')) label = safeId(item.id) === UNSAFE_ID ? `${label} ${UNSAFE_ID}` : item.id;
+      const line = (problem) => lines.push(`process.json: ${label} - ${problem}`);
+      if (!object) return line('не объект');
+      for (const key of keys) if (!hasKey(item, key)) line(`нет ключа ${key}`);
+      if (!hasKey(item, 'id')) return;
+      if (typeof item.id !== 'string' || !pattern.test(item.id)) line(`id не по шаблону ${prefix}<n>`);
+      else if (seen.has(item.id)) repeated.add(item.id);
+      else seen.add(item.id);
+    });
+    for (const id of repeated) lines.push(`process.json: ${id} - id повторяется`);
+  }
+  return lines;
+}
+
 // Checks the process.json companion of a SOP against its front matter (meta) and model text.
 // Returns { code, lines, warnings }.
 // Messages name the path, key names, part names and ids only, never values from the file.
@@ -342,6 +384,7 @@ function checkCompanion(path, meta, modelText) {
     const model = JSON.parse(modelText.replace(/^\uFEFF/, ''));
     lines.push(...snapshotLines(content.snapshot, buildSnapshot(model, meta.process_id)));
   }
+  lines.push(...contentLines(content));
   return { code: lines.length ? 1 : 0, lines, warnings: [] };
 }
 

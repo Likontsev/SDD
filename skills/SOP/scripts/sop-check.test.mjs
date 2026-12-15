@@ -742,3 +742,121 @@ test('snapshot lines print an id that is not safe as a placeholder, from the fil
     assert.ok(!run.stderr.includes(marker), run.stderr);
   }
 });
+
+test('level that is not 1 or 2 is reported by the key name (code 1)', () => {
+  for (const level of [3, 0, '2', 1.5, null]) {
+    const result = checkFile(companionDir(companionWith((content) => { content.level = level; })));
+    assert.equal(result.code, 1, `${level}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, ['process.json: level не 1 и не 2']);
+  }
+});
+
+test('process.json without level is reported as a missing key', () => {
+  const result = checkFile(companionDir(companionWith((content) => { delete content.level; })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: нет ключа level']);
+});
+
+test('level 1 passes', () => {
+  const result = checkFile(companionDir(companionWith((content) => { content.level = 1; })));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('facts or questions that are missing or not an array are reported by the key name', () => {
+  for (const key of ['facts', 'questions']) {
+    for (const value of [undefined, null, {}, 'F1']) {
+      const result = checkFile(companionDir(companionWith((content) => { content[key] = value; })));
+      assert.equal(result.code, 1, `${key}: ${result.lines.join('\n')}`);
+      assert.deepEqual(result.lines, [`process.json: ${key} не массив`]);
+    }
+  }
+});
+
+test('empty facts and questions pass', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.facts = [];
+    content.questions = [];
+  })));
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('fact or question that is not an object is reported by its place in the array', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.facts.push(null, 42, ['F6']);
+    content.questions.splice(1, 0, 'Q19');
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, [
+    'process.json: facts[5] - не объект',
+    'process.json: facts[6] - не объект',
+    'process.json: facts[7] - не объект',
+    'process.json: questions[1] - не объект',
+  ]);
+});
+
+test('missing key of a fact is reported with the fact id and the key name', () => {
+  for (const key of ['about', 'kind', 'value', 'status', 'source']) {
+    const result = checkFile(companionDir(companionWith((content) => { delete content.facts[2][key]; })));
+    assert.equal(result.code, 1, `${key}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [`process.json: F3 - нет ключа ${key}`]);
+  }
+});
+
+test('missing key of a question is reported with the question id and the key name', () => {
+  for (const key of ['block', 'about', 'text', 'closes', 'status']) {
+    const result = checkFile(companionDir(companionWith((content) => { delete content.questions[3][key]; })));
+    assert.equal(result.code, 1, `${key}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [`process.json: Q4 - нет ключа ${key}`]);
+  }
+});
+
+test('fact or question without id is reported by its place in the array', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    delete content.facts[2].id;
+    delete content.questions[3].id;
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, [
+    'process.json: facts[2] - нет ключа id',
+    'process.json: questions[3] - нет ключа id',
+  ]);
+});
+
+test('fact id that is not F<n> is reported (code 1)', () => {
+  const cases = [
+    ['X3', 'process.json: X3 - id не по шаблону F<n>'],
+    ['F0', 'process.json: F0 - id не по шаблону F<n>'],
+    ['F03', 'process.json: F03 - id не по шаблону F<n>'],
+    ['Q3', 'process.json: Q3 - id не по шаблону F<n>'],
+    [3, 'process.json: facts[2] <id не по шаблону> - id не по шаблону F<n>'],
+  ];
+  for (const [id, line] of cases) {
+    const result = checkFile(companionDir(companionWith((content) => { content.facts[2].id = id; })));
+    assert.equal(result.code, 1, `${id}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [line]);
+  }
+});
+
+test('question id that is not Q<n> is reported (code 1)', () => {
+  const cases = [
+    ['F4', 'process.json: F4 - id не по шаблону Q<n>'],
+    ['Q0', 'process.json: Q0 - id не по шаблону Q<n>'],
+    ['q4', 'process.json: q4 - id не по шаблону Q<n>'],
+    [null, 'process.json: questions[3] <id не по шаблону> - id не по шаблону Q<n>'],
+  ];
+  for (const [id, line] of cases) {
+    const result = checkFile(companionDir(companionWith((content) => { content.questions[3].id = id; })));
+    assert.equal(result.code, 1, `${id}: ${result.lines.join('\n')}`);
+    assert.deepEqual(result.lines, [line]);
+  }
+});
+
+test('repeated fact or question id is reported once with the id (code 1)', () => {
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.facts[2].id = 'F2';
+    content.facts[3].id = 'F2';
+    content.questions[4].id = 'Q4';
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines, ['process.json: F2 - id повторяется', 'process.json: Q4 - id повторяется']);
+});
