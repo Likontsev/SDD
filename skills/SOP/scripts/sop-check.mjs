@@ -22,7 +22,7 @@ const KNOWN_TYPES = new Set([
 ]);
 export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
-const PROCESS_FORMAT = 'sop-process-spec/1';
+export const PROCESS_FORMAT = 'sop-process-spec/1';
 const SNAPSHOT_PARTS = ['pool', 'lanes', 'participants', 'elements', 'message_flows'];
 // Ids from process.json and the model reach the output only in this form, other ids are replaced.
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;

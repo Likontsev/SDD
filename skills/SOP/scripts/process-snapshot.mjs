@@ -11,7 +11,7 @@ import { resolve, dirname } from 'node:path';
 import { randomBytes } from 'node:crypto';
 import {
   buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, processJsonPath, isSymlink,
-  MAX_MODEL_BYTES, REQUIRED_KEYS,
+  MAX_MODEL_BYTES, REQUIRED_KEYS, PROCESS_FORMAT,
 } from './sop-check.mjs';
 
 // Canonical order of the top-level keys; unknown keys follow in their original order.
@@ -104,7 +104,8 @@ function writeSnapshot(sopPath) {
   const path = processJsonPath(sopPath);
   // A link could lead the write outside the SOP directory, so it is refused and its target is not named.
   if (isSymlink(path)) return fail(`${path} - символическая ссылка, файл не перезаписан`);
-  let existing = { facts: [], questions: [] };
+  // A new file gets the format version; an existing file keeps its own format or the lack of it.
+  let existing = { format: PROCESS_FORMAT, facts: [], questions: [] };
   if (existsSync(path)) {
     const file = readRegularFile(path, MAX_MODEL_BYTES);
     if (file.problem) return fail(`${file.problem}, файл не перезаписан`);

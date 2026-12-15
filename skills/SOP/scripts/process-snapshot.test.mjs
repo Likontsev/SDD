@@ -390,7 +390,7 @@ test('snapshot: a subprocess keeps its data_inputs and data_outputs', () => {
   }));
 });
 
-test('CLI creates process.json next to the SOP with the snapshot and empty facts and questions', () => {
+test('CLI creates process.json next to the SOP with format, the snapshot and empty facts and questions', () => {
   const { sopPath, jsonPath } = exampleCopy();
   const run = runCli(sopPath);
   assert.equal(run.status, 0, run.stderr);
@@ -398,6 +398,7 @@ test('CLI creates process.json next to the SOP with the snapshot and empty facts
   assert.equal(run.stderr, '');
   const written = JSON.parse(readFileSync(jsonPath, 'utf8'));
   assert.deepEqual(written, {
+    format: 'sop-process-spec/1',
     process_id: 'refund_process',
     bpmn: 'refund_process.json',
     bpmn_sha256: '95a0642b120cf7a7c2ce97bb25118b5ab6ddb630b0af7e1ff8e8806b00a09751',
@@ -412,7 +413,7 @@ test('CLI writes the canonical form: fixed key order, indent 2, LF, no BOM, one 
   runCli(sopPath);
   const text = readFileSync(jsonPath, 'utf8');
   assert.deepEqual(Object.keys(JSON.parse(text)),
-    ['process_id', 'bpmn', 'bpmn_sha256', 'snapshot', 'facts', 'questions']);
+    ['format', 'process_id', 'bpmn', 'bpmn_sha256', 'snapshot', 'facts', 'questions']);
   assert.equal(text, JSON.stringify(JSON.parse(text), null, 2) + '\n');
   assert.ok(!text.includes('\r'));
   assert.ok(!text.startsWith('\uFEFF'));
