@@ -1,0 +1,227 @@
+// sop-impact: what changed between the model snapshot stored in process.json and the current model,
+// and which SOP sections, facts and questions the changes touch.
+// Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
+// Report lines name ids, field and part names, types, section numbers, fact and question ids and statuses only:
+// labels and texts of the model and process.json are untrusted data and never reach the output.
+// The module only exports pure functions; importing it runs nothing.
+import { isDeepStrictEqual } from 'node:util';
+
+// Ids reach the output only in this form, as in sop-check; another id is replaced by its place in the array.
+const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+
+// SOP sections a change touches. Element kinds (task, gateway, boundary, start, end, data) apply to an added
+// or removed element and to its label and type; the other keys are snapshot fields and parts.
+export const SECTIONS = {
+  task: [8, 12],
+  lane: [5, 8, 12],
+  previous: [8],
+  container: [8],
+  gateway: [8, 9],
+  boundary: [10],
+  timer: [10, 12],
+  start: [6],
+  end: [11],
+  data_inputs: [7, 8],
+  data_outputs: [8, 11],
+  data: [7, 8],
+  branches: [8, 9],
+  event: [10],
+  attached_to: [10],
+  cancel_activity: [10],
+  next: [10],
+  pool: [1],
+  lanes: [5],
+  participants: [5],
+  message_in: [7],
+  message_out: [11],
+};
+
+// Sections a level 1 SOP does not have (sop-template.md, "Уровни документирования").
+const NOT_ON_LEVEL_1 = new Set([3, 4, 6, 10, 12, 13, 14]);
+
+// Drops the sections the documentation level has no place for. With nothing left the change is still
+// reviewed in section 8, the operations of the process.
+export function filterLevel(sections, level) {
+  const kept = level === 1 ? sections.filter((section) => !NOT_ON_LEVEL_1.has(section)) : [...sections];
+  return kept.length ? kept : [8];
+}
+
+// Keys of an element in snapshot order (process-spec.md, "Поля элемента"). Only these keys are compared and
+// named: a stored snapshot is read from disk, and a key outside this list never reaches the output.
+const ELEMENT_KEYS = ['id', 'type', 'label', 'lane', 'container', 'previous', 'event', 'branches', 'attached_to',
+  'cancel_activity', 'timer', 'next', 'data_inputs', 'data_outputs'];
+// The other parts of a snapshot: their keys in snapshot order and the type a report line names
+// for an added or removed entry, which has no type of its own.
+const PARTS = [
+  { part: 'pool', keys: ['id', 'label', 'process_id'], type: 'pool' },
+  { part: 'lanes', keys: ['id', 'label'], type: 'lane' },
+  { part: 'participants', keys: ['id', 'label'], type: 'participant' },
+  { part: 'message_flows', keys: ['id', 'source_ref', 'target_ref', 'label'], type: 'messageFlow' },
+];
+const TASK_TYPES = new Set([
+  'task', 'userTask', 'manualTask', 'serviceTask', 'scriptTask', 'sendTask', 'receiveTask', 'businessRuleTask',
+  'subProcess',
+]);
+
+// Row of the section table for an element type; null for a type the table has no row for.
+function elementKind(type) {
+  if (TASK_TYPES.has(type)) return 'task';
+  if (typeof type === 'string' && type.endsWith('Gateway')) return 'gateway';
+  if (type === 'boundaryEvent') return 'boundary';
+  if (type === 'startEvent') return 'start';
+  if (type === 'endEvent') return 'end';
+  if (type === 'dataObject' || type === 'dataStore') return 'data';
+  return null;
+}
+
+const kindSections = (type) => SECTIONS[elementKind(type)] ?? [];
+const sorted = (sections) => [...new Set(sections)].sort((a, b) => a - b);
+
+// Entries of a snapshot part keyed by id. The pool is a part of one entry. Entries that are not objects or
+// have no string id are skipped, a repeated id keeps its first entry: a stored snapshot may be malformed.
+function entries(snapshot, part) {
+  const value = snapshot !== null && typeof snapshot === 'object' ? snapshot[part] : undefined;
+  const list = part === 'pool' ? [value] : Array.isArray(value) ? value : [];
+  const map = new Map();
+  list.forEach((entry, index) => {
+    if (entry === null || typeof entry !== 'object' || Array.isArray(entry)) return;
+    if (typeof entry.id === 'string' && !map.has(entry.id)) map.set(entry.id, { entry, index });
+  });
+  return map;
+}
+
+// Changes of one part: entries of the new snapshot (added and changed) in its order, then the removed ones
+// in the order of the old snapshot. Values are compared regardless of key order (timer, branches).
+function partChanges(was, now, keys, describe) {
+  const changes = [];
+  for (const [id, current] of now) {
+    const previous = was.get(id);
+    if (!previous) {
+      changes.push(describe('добавлен', id, current));
+      continue;
+    }
+    const fields = keys.filter((key) => !isDeepStrictEqual(previous.entry[key], current.entry[key]));
+    if (fields.length) changes.push(describe('изменён', id, current, fields, previous));
+  }
+  for (const [id, previous] of was) if (!now.has(id)) changes.push(describe('удалён', id, previous));
+  return changes;
+}
+
+// Ids that belong to the pool of a snapshot: the pool itself and its elements.
+function ownIds(snapshot) {
+  return new Set([...entries(snapshot, 'pool').keys(), ...entries(snapshot, 'elements').keys()]);
+}
+
+// Section of a message flow by direction: into the pool or one of its elements - 7, out of it - 11.
+function flowSections(flow, own) {
+  return [
+    ...(own.has(flow.target_ref) ? SECTIONS.message_in : []),
+    ...(own.has(flow.source_ref) ? SECTIONS.message_out : []),
+  ];
+}
+
+// Compares two snapshots in the process-spec.md format. Returns changes in report order:
+// { kind, id, type, sections } for an added or removed entry, { kind, id, fields, sections } for a changed one.
+// Ids of pool, lanes, participants and message flows are prefixed with the part name.
+// An entry whose id does not match the safe pattern also gets place, its position in the array.
+export function diffSnapshots(before, after) {
+  const placed = (change, part, id, index) => (SAFE_ID.test(id)
+    ? change
+    : { ...change, place: part === 'pool' ? 'pool' : `${part}[${index}]` });
+  const changes = partChanges(entries(before, 'elements'), entries(after, 'elements'), ELEMENT_KEYS,
+    (kind, id, current, fields, previous) => {
+      if (!fields) {
+        const type = current.entry.type;
+        return placed({ kind, id, type, sections: sorted(kindSections(type)) }, 'elements', id, current.index);
+      }
+      const sections = fields.flatMap((field) => {
+        if (field === 'label') return kindSections(current.entry.type);
+        if (field === 'type') return [...kindSections(previous.entry.type), ...kindSections(current.entry.type)];
+        return SECTIONS[field] ?? [];
+      });
+      return placed({ kind, id, fields, sections: sorted(sections) }, 'elements', id, current.index);
+    });
+  const ownBefore = ownIds(before);
+  const ownAfter = ownIds(after);
+  for (const { part, keys, type } of PARTS) {
+    changes.push(...partChanges(entries(before, part), entries(after, part), keys,
+      (kind, id, current, fields, previous) => {
+        let sections = SECTIONS[part];
+        if (part === 'message_flows') {
+          sections = kind === 'удалён' ? flowSections(current.entry, ownBefore) : flowSections(current.entry, ownAfter);
+          if (previous) sections = [...sections, ...flowSections(previous.entry, ownBefore)];
+        }
+        const change = fields
+          ? { kind, id: `${part}:${id}`, fields, sections: sorted(sections) }
+          : { kind, id: `${part}:${id}`, type, sections: sorted(sections) };
+        return placed(change, part, id, current.index);
+      }));
+  }
+  return changes;
+}
+
+// Lines for facts and open questions about a changed or removed element or lane, the ids about may hold
+// (process-spec.md, "Допустимые about"). A fact of the owner is to be agreed, a fact to check and an open
+// question are to be reviewed; answered and skipped questions give nothing. Facts come first, then questions,
+// each by number; an id that is not F<n> or Q<n> goes after them in array order.
+// Returns { kind, id, status, about, change }; an unsafe fact or question id adds place, an unsafe about
+// adds aboutPlace, the place of the change.
+export function relatedEntries(changes, facts, questions) {
+  // Changed and removed ids a fact or question can be about: elements as they are, lanes without the prefix.
+  // Element ids are BPMN ids and have no colon, so a prefixed id is always a part.
+  const touched = new Map();
+  for (const change of changes) {
+    const part = /^(pool|lanes|participants|message_flows):/.exec(change.id);
+    if (change.kind === 'добавлен' || (part && part[1] !== 'lanes')) continue;
+    const id = part ? change.id.slice(part[0].length) : change.id;
+    if (id !== 'process' && !touched.has(id)) touched.set(id, change);
+  }
+  const lists = [
+    { name: 'facts', items: facts, pattern: /^F([1-9][0-9]*)$/,
+      rows: { владелец: 'согласовать', проверить: 'пересмотреть' } },
+    { name: 'questions', items: questions, pattern: /^Q([1-9][0-9]*)$/, rows: { open: 'пересмотреть' } },
+  ];
+  return lists.flatMap(({ name, items, pattern, rows }) => {
+    const found = [];
+    (Array.isArray(items) ? items : []).forEach((item, index) => {
+      if (item === null || typeof item !== 'object') return;
+      const change = touched.get(item.about);
+      const kind = Object.hasOwn(rows, item.status) ? rows[item.status] : undefined;
+      if (!change || !kind) return;
+      const entry = { kind, id: item.id, status: item.status, about: item.about, change: change.kind };
+      if (typeof item.id !== 'string' || !SAFE_ID.test(item.id)) entry.place = `${name}[${index}]`;
+      if (change.place) entry.aboutPlace = change.place;
+      const match = typeof item.id === 'string' ? pattern.exec(item.id) : null;
+      const number = match ? Number(match[1]) : Infinity;
+      found.push({ entry, number, index });
+    });
+    found.sort((a, b) => (a.number === b.number ? a.index - b.index : a.number - b.number));
+    return found.map(({ entry }) => entry);
+  });
+}
+
+// Section numbers of a line, as in the spec: "раздел 8" for one, "разделы 5, 8, 12" for several.
+function sectionsText(sections) {
+  return sections.length === 1 ? `раздел ${sections[0]}` : `разделы ${sections.join(', ')}`;
+}
+
+// Report lines in the form of the spec: one per change, then one per fact or question entry.
+// Sections are filtered by the documentation level (1 or 2, from process.json). Only safe ids, field names
+// from the snapshot key lists, types matching the safe pattern and constant statuses are printed.
+export function formatReport(changes, entries, level) {
+  const type = (value) => (typeof value === 'string' && SAFE_ID.test(value) ? value : '<тип не по шаблону>');
+  return [
+    ...changes.map((change) => [
+      change.kind,
+      change.place ?? change.id,
+      change.fields ? change.fields.join(', ') : type(change.type),
+      sectionsText(filterLevel(change.sections, level)),
+    ].join(' | ')),
+    ...entries.map((entry) => [
+      entry.kind,
+      entry.place ?? entry.id,
+      entry.status,
+      `about ${entry.aboutPlace ?? entry.about} (${entry.change})`,
+    ].join(' | ')),
+  ];
+}
