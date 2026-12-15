@@ -17,6 +17,10 @@
         {
           "id": "writer",
           "label": "sop-writer"
+        },
+        {
+          "id": "validator",
+          "label": "sop-validator"
         }
       ],
       "process": [
@@ -95,12 +99,12 @@
         {
           "type": "exclusiveGateway",
           "id": "check_gw",
-          "label": "Проверка пройдена?",
+          "label": "Скрипт прошёл?",
           "has_join": false,
           "lane_id": "claude",
           "branches": [
             {
-              "condition": "Расхождения или замечания",
+              "condition": "Расхождения",
               "path": [
                 {
                   "type": "serviceTask",
@@ -135,39 +139,69 @@
           ]
         },
         {
-          "type": "userTask",
-          "id": "review_draft",
-          "label": "Проверить черновик",
-          "lane_id": "owner"
+          "type": "serviceTask",
+          "id": "check_meaning",
+          "label": "Проверить смысл",
+          "lane_id": "validator"
         },
         {
           "type": "exclusiveGateway",
-          "id": "approve_gw",
-          "label": "Утверждено?",
+          "id": "meaning_gw",
+          "label": "Есть замечания по смыслу?",
           "has_join": false,
-          "lane_id": "owner",
+          "lane_id": "claude",
           "branches": [
             {
               "condition": "Да",
-              "path": [
-                {
-                  "type": "serviceTask",
-                  "id": "set_approved",
-                  "label": "Отметить Approved",
-                  "lane_id": "claude"
-                },
-                {
-                  "type": "endEvent",
-                  "id": "sop_approved",
-                  "label": "SOP утверждён",
-                  "lane_id": "claude"
-                }
-              ]
+              "path": [],
+              "next": "fix_mismatches"
+            },
+            {
+              "condition": "Агент остановлен или 3 исправления",
+              "path": [],
+              "next": "report_check_failure"
             },
             {
               "condition": "Нет",
-              "path": [],
-              "next": "draft_sop"
+              "path": [
+                {
+                  "type": "userTask",
+                  "id": "review_draft",
+                  "label": "Проверить черновик",
+                  "lane_id": "owner"
+                },
+                {
+                  "type": "exclusiveGateway",
+                  "id": "approve_gw",
+                  "label": "Утверждено?",
+                  "has_join": false,
+                  "lane_id": "owner",
+                  "branches": [
+                    {
+                      "condition": "Да",
+                      "path": [
+                        {
+                          "type": "serviceTask",
+                          "id": "set_approved",
+                          "label": "Отметить Approved",
+                          "lane_id": "claude"
+                        },
+                        {
+                          "type": "endEvent",
+                          "id": "sop_approved",
+                          "label": "SOP утверждён",
+                          "lane_id": "claude"
+                        }
+                      ]
+                    },
+                    {
+                      "condition": "Нет",
+                      "path": [],
+                      "next": "draft_sop"
+                    }
+                  ]
+                }
+              ]
             }
           ]
         }
