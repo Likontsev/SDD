@@ -1172,3 +1172,34 @@ test('node without a string type gives the same result with and without process.
     withCompanion.stderr);
   assert.match(withCompanion.stderr, /неизвестный тип узла .*mystery_node/);
 });
+
+test('snapshot lines print an element id of exactly 64 characters and replace one of 65', () => {
+  const id64 = `a${'b'.repeat(63)}`;
+  const id65 = `c${'d'.repeat(64)}`;
+  const result = checkFile(companionDir(companionWith((content) => {
+    content.snapshot.elements.push({ id: id64, type: 'userTask', container: 'shop' },
+      { id: id65, type: 'userTask', container: 'shop' });
+  })));
+  assert.equal(result.code, 1, result.lines.join('\n'));
+  assert.deepEqual(result.lines,
+    [`process.json: снимок расходится с моделью: пропали из модели: ${id64}, <id не по шаблону>`]);
+});
+
+test('element id repeated in the stored snapshot is compared by its first entry', () => {
+  const cases = [
+    { changedFirst: true, line: 'process.json: снимок расходится с моделью: изменены: review_request' },
+    { changedFirst: false, line: 'process.json: снимок расходится с моделью: часть elements' },
+  ];
+  for (const { changedFirst, line } of cases) {
+    const result = checkFile(companionDir(companionWith((content) => {
+      const { elements } = content.snapshot;
+      const index = elements.findIndex((element) => element.id === 'review_request');
+      const exact = elements[index];
+      const changed = { ...exact, label: 'Changed label' };
+      elements.splice(index, 1, changedFirst ? changed : exact);
+      elements.push(changedFirst ? exact : changed);
+    })));
+    assert.equal(result.code, 1, result.lines.join('\n'));
+    assert.deepEqual(result.lines, [line]);
+  }
+});

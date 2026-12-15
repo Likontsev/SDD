@@ -240,6 +240,30 @@ test('snapshot: a task keeps its data_inputs and data_outputs as copies', () => 
   assert.deepEqual(model.process[1].process[2].branches[0].path[1].data_inputs, ['order_form', 'crm']);
 });
 
+test('snapshot: data_inputs and data_outputs of events, gateways and data objects are left out', () => {
+  const model = { process: [{ type: 'pool', id: 'p', process_id: 'proc', process: [
+    { type: 'dataObject', id: 'form', data_inputs: ['crm'], data_outputs: ['crm'] },
+    { type: 'startEvent', id: 'start', data_inputs: ['form'], data_outputs: ['form'] },
+    { type: 'exclusiveGateway', id: 'gw', data_inputs: ['form'], data_outputs: ['form'] },
+  ] }] };
+  assert.equal(JSON.stringify(buildSnapshot(model, 'proc').elements), JSON.stringify([
+    { id: 'form', type: 'dataObject', container: 'p' },
+    { id: 'start', type: 'startEvent', container: 'p', previous: null },
+    { id: 'gw', type: 'exclusiveGateway', container: 'p', previous: 'start' },
+  ]));
+});
+
+test('snapshot: empty data_inputs, data_outputs and branches are not written', () => {
+  const model = { process: [{ type: 'pool', id: 'p', process_id: 'proc', process: [
+    { type: 'userTask', id: 'work', data_inputs: [], data_outputs: [] },
+    { type: 'parallelGateway', id: 'fork', branches: [] },
+  ] }] };
+  assert.equal(JSON.stringify(buildSnapshot(model, 'proc').elements), JSON.stringify([
+    { id: 'work', type: 'userTask', container: 'p', previous: null },
+    { id: 'fork', type: 'parallelGateway', container: 'p', previous: 'work' },
+  ]));
+});
+
 test('snapshot: other pools are participants only; message flows are the ones touching the pool', () => {
   const snapshot = buildSnapshot(modelWithData(), 'shop_process');
   assert.ok(!snapshot.elements.some((element) => element.id === 'customer_task'));
