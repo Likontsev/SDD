@@ -1,6 +1,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync } from 'node:fs';
+import {
+  readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, existsSync, symlinkSync, lstatSync, chmodSync, readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -611,6 +613,64 @@ test('existing process.json path that is a directory is code 2', () => {
   const { sopPath, jsonPath } = exampleCopy();
   mkdirSync(jsonPath);
   assertRefused(runCli(sopPath), /не обычный файл/);
+});
+
+// Creates a symbolic link, or skips the test when the OS does not allow it. Returns true when the link exists.
+function symlinkOrSkip(t, target, path) {
+  try {
+    symlinkSync(target, path, 'file');
+    return true;
+  } catch (error) {
+    t.skip(`symlink is not available here (${error.code})`);
+    return false;
+  }
+}
+
+test('process.json that is a symlink to a file elsewhere is code 2 and the target stays as it was', (t) => {
+  const { sopPath, jsonPath } = exampleCopy();
+  const outside = mkdtempSync(join(tmp, 'outside-'));
+  const target = join(outside, 'foreign_target_7f3a.json');
+  const before = Buffer.from('{"facts": [], "questions": [], "owner": "someone else"}\n');
+  writeFileSync(target, before);
+  if (!symlinkOrSkip(t, target, jsonPath)) return;
+  assertRefused(runCli(sopPath), /refund_process\.process\.json - символическая ссылка, файл не перезаписан/,
+    'foreign_target_7f3a', outside);
+  assert.ok(readFileSync(target).equals(before));
+  assert.ok(lstatSync(jsonPath).isSymbolicLink());
+});
+
+test('process.json that is a dangling symlink is code 2 and its target is not created', (t) => {
+  const { sopPath, jsonPath } = exampleCopy();
+  const outside = mkdtempSync(join(tmp, 'outside-'));
+  const target = join(outside, 'dangling_target_7f3a.json');
+  if (!symlinkOrSkip(t, target, jsonPath)) return;
+  assertRefused(runCli(sopPath), /символическая ссылка/, 'dangling_target_7f3a', outside);
+  assert.ok(!existsSync(target));
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('process.json that cannot be written is code 2 with a message about the write; no temporary file is left', (t) => {
+  const { dir, sopPath, jsonPath } = exampleCopy();
+  const before = Buffer.from('{"facts": [], "questions": []}\n');
+  writeFileSync(jsonPath, before);
+  // Windows refuses to rename over a read-only file; elsewhere a read-only directory refuses the temporary file.
+  const windows = process.platform === 'win32';
+  if (!windows && process.getuid?.() === 0) return t.skip('root writes into a read-only directory');
+  const locked = windows ? jsonPath : dir;
+  chmodSync(locked, windows ? 0o444 : 0o555);
+  try {
+    assertRefused(runCli(sopPath), /не удалось записать .*refund_process\.process\.json \([A-Z]+\)/);
+    assert.ok(readFileSync(jsonPath).equals(before));
+    assert.deepEqual(readdirSync(dir).sort(), ['refund_process.json', 'refund_process.md', 'refund_process.process.json']);
+  } finally {
+    chmodSync(locked, windows ? 0o644 : 0o755);
+  }
+});
+
+test('a written process.json leaves no temporary file next to it', () => {
+  const { dir, sopPath } = exampleCopy();
+  for (let run = 0; run < 2; run += 1) assert.equal(runCli(sopPath).status, 0);
+  assert.deepEqual(readdirSync(dir).sort(), ['refund_process.json', 'refund_process.md', 'refund_process.process.json']);
 });
 
 test('CLI turns an unexpected exception into code 2 without a stack', () => {

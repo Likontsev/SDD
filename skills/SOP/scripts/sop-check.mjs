@@ -2,11 +2,11 @@
 // sop-check: mechanical consistency check of a SOP document against its BPMN JSON model.
 // Usage: node sop-check.mjs <path to SOP.md>
 // Exit codes: 0 - consistent, 1 - mismatches found (SOP or process.json),
-// 2 - SOP, front matter, model or an existing process.json cannot be read.
+// 2 - SOP, front matter, model or an existing process.json cannot be read, or process.json is a symlink.
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
 // The process.json companion next to the SOP is checked when present.
 // Its format contract: skills/SOP/references/process-spec.md.
-import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, lstatSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { resolve, dirname, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
@@ -268,6 +268,12 @@ export function readRegularFile(path, maxBytes = Infinity) {
   }
 }
 
+// True when the path is a symbolic link, a dangling one included. The link is never followed,
+// so its target is not read and not named. Errors other than a missing path are thrown.
+export function isSymlink(path) {
+  return lstatSync(path, { throwIfNoEntry: false })?.isSymbolicLink() ?? false;
+}
+
 // The process.json path comes from the SOP path only, never from file content.
 export function processJsonPath(sopPath) {
   return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
@@ -411,6 +417,7 @@ function contentLines(content, about) {
 // Returns { code, lines, warnings }.
 // Messages name the path, key names, part names and ids only, never values from the file.
 function checkCompanion(path, meta, modelText) {
+  if (isSymlink(path)) return { code: 2, lines: [`${path} - символическая ссылка`], warnings: [] };
   if (!existsSync(path)) {
     return { code: 0, lines: [], warnings: [`предупреждение: нет ${path}, снимок, факты и вопросы не проверены`] };
   }

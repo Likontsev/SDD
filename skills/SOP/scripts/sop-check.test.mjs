@@ -400,6 +400,7 @@ test('repeated heading of the same task in section 8 is reported', () => {
 // process.json companion (skills/SOP/references/process-spec.md)
 
 import { buildSnapshot } from './sop-check.mjs';
+import { symlinkSync } from 'node:fs';
 
 test('dataObject and dataStore are known node types, not tasks, ends or decisions', () => {
   const model = { process: [{ type: 'pool', id: 'shop', process_id: 'refund_process', process: [
@@ -1133,4 +1134,26 @@ test('fact or question id longer than 64 characters is not printed, even when it
     'process.json: facts[3] <id не по шаблону> - id не по шаблону F<n>',
     'process.json: questions[3] <id не по шаблону> - id не по шаблону Q<n>',
   ]);
+});
+
+test('process.json that is a symlink is code 2, also when the link dangles; the target is not named', (t) => {
+  for (const targetExists of [true, false]) {
+    const sopPath = companionDir(null);
+    const outside = mkdtempSync(join(tmp, 'outside-'));
+    const target = join(outside, 'foreign_target_7f3a.json');
+    if (targetExists) writeFileSync(target, exampleCompanion);
+    try {
+      symlinkSync(target, join(dirname(sopPath), 'refund_process.process.json'), 'file');
+    } catch (error) {
+      t.skip(`symlink is not available here (${error.code})`);
+      return;
+    }
+    const run = runCli(sopPath);
+    assert.equal(run.status, 2, `${run.stdout}${run.stderr}`);
+    assert.equal(run.stdout, '');
+    assert.match(run.stderr, /refund_process\.process\.json - символическая ссылка/);
+    assert.ok(!run.stderr.includes('foreign_target_7f3a'), run.stderr);
+    assert.ok(!run.stderr.includes(outside), run.stderr);
+    assert.ok(!hasStack(run.stderr), run.stderr);
+  }
 });

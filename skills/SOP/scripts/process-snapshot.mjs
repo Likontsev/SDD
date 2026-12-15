@@ -2,13 +2,15 @@
 // process-snapshot: writes the snapshot of the BPMN model next to a SOP as <name>.process.json.
 // Usage: node process-snapshot.mjs <path to SOP.md>
 // Exit codes: 0 - file written, 1 - model hash differs from bpmn_sha256 of the SOP (nothing written),
-// 2 - SOP, front matter, model or existing process.json cannot be read (nothing written).
+// 2 - SOP, front matter, model or existing process.json cannot be read, process.json is a symlink
+// or cannot be written (nothing written).
 // Messages name the paths given on the command line and key names, never values from the files.
 // Format contract: skills/SOP/references/process-spec.md.
-import { writeFileSync, existsSync } from 'node:fs';
+import { writeFileSync, existsSync, openSync, closeSync, renameSync, unlinkSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
+import { randomBytes } from 'node:crypto';
 import {
-  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, processJsonPath,
+  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, processJsonPath, isSymlink,
   MAX_MODEL_BYTES, REQUIRED_KEYS,
 } from './sop-check.mjs';
 
@@ -44,6 +46,33 @@ function canonical(existing, written) {
   return Object.fromEntries([...known, ...unknown].map((key) => [key, merged.get(key)]));
 }
 
+// Writes text to a new temporary file in the same directory and renames it over path. A link that appears
+// at path meanwhile is replaced, not written through. Returns null or the error code; the temporary file is removed.
+function writeAtomically(path, text) {
+  const temp = `${path}.${process.pid}.${randomBytes(6).toString('hex')}.tmp`;
+  let created = false;
+  try {
+    const fd = openSync(temp, 'wx');
+    created = true;
+    try {
+      writeFileSync(fd, text);
+    } finally {
+      closeSync(fd);
+    }
+    renameSync(temp, path);
+    return null;
+  } catch (error) {
+    if (created) {
+      try {
+        unlinkSync(temp);
+      } catch {
+        // Nothing more can be done: the write error below is the one to report.
+      }
+    }
+    return error.code ?? 'ошибка записи';
+  }
+}
+
 // Returns { code, lines }: on code 0 the only line is the path of the written file.
 function writeSnapshot(sopPath) {
   const fail = (message) => ({ code: 2, lines: [message] });
@@ -73,6 +102,8 @@ function writeSnapshot(sopPath) {
   if (!snapshot) return fail(`${sopPath}: в модели нет пула с process_id из front matter`);
 
   const path = processJsonPath(sopPath);
+  // A link could lead the write outside the SOP directory, so it is refused and its target is not named.
+  if (isSymlink(path)) return fail(`${path} - символическая ссылка, файл не перезаписан`);
   let existing = { facts: [], questions: [] };
   if (existsSync(path)) {
     const file = readRegularFile(path, MAX_MODEL_BYTES);
@@ -85,7 +116,8 @@ function writeSnapshot(sopPath) {
     existing = parsed.value;
   }
   const content = canonical(existing, { process_id: processId, bpmn, bpmn_sha256: bpmnSha256, snapshot });
-  writeFileSync(path, `${JSON.stringify(content, null, 2)}\n`);
+  const writeError = writeAtomically(path, `${JSON.stringify(content, null, 2)}\n`);
+  if (writeError) return fail(`не удалось записать ${path} (${writeError})`);
   return { code: 0, lines: [path] };
 }
 
