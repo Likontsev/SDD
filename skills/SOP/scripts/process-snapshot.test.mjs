@@ -152,6 +152,43 @@ test('snapshot: parallel and empty branches, subprocesses, annotations and unkno
   assert.equal(byId.done.previous, 'mystery');
 });
 
+test('snapshot: nodes without a string type and null entries are skipped with their contents, without an exception', () => {
+  const model = { process: [null, { id: 'stray' }, { type: 'pool', id: 'p', process_id: 'proc', process: [
+    null,
+    { type: 'startEvent', id: 'start' },
+    { id: 'mystery_node', branches: [[{ type: 'task', id: 'under_mystery' }]] },
+    { type: 7, id: 'numbered' },
+    { type: 'exclusiveGateway', id: 'gw', branches: [
+      { condition: 'Yes', path: [null, { id: 'typeless' }, { type: 'task', id: 'work' }] },
+    ] },
+    { type: 'userTask', id: 'review', boundary_events: [
+      null,
+      { id: 'typeless_boundary', path: [{ type: 'task', id: 'under_boundary' }] },
+      { type: 'boundaryEvent', id: 'late', path: [null, { type: 'task', id: 'chase' }] },
+    ] },
+    { type: 'endEvent', id: 'done' },
+  ] }] };
+  const { elements } = buildSnapshot(model, 'proc');
+  assert.deepEqual(elements.map((element) => element.id), ['start', 'gw', 'work', 'review', 'late', 'chase', 'done']);
+  const byId = Object.fromEntries(elements.map((element) => [element.id, element]));
+  assert.equal(byId.gw.previous, 'start');
+  assert.equal(JSON.stringify(byId.gw.branches), '[{"condition":"Yes","first":"work"}]');
+  assert.deepEqual([byId.work.container, byId.work.previous], ['gw', null]);
+  assert.deepEqual([byId.chase.container, byId.chase.previous], ['late', null]);
+  assert.equal(byId.done.previous, 'review');
+});
+
+test('CLI writes the snapshot of a model with a node without type, code 0', () => {
+  const model = JSON.parse(exampleModel);
+  model.process.find((node) => node.id === 'shop').process.splice(1, 0, { id: 'mystery_node' });
+  const modelText = JSON.stringify(model, null, 2);
+  const { sopPath, jsonPath } = exampleCopy({ sop: rehash(exampleSop, modelText), model: modelText });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(JSON.parse(readFileSync(jsonPath, 'utf8')).snapshot,
+    buildSnapshot(JSON.parse(exampleModel), 'refund_process'));
+});
+
 // Three pools: shop has a data store, a data object and a task in a gateway branch that reads and writes them.
 function modelWithData() {
   return { process: [
@@ -675,7 +712,7 @@ test('a written process.json leaves no temporary file next to it', () => {
 
 test('CLI turns an unexpected exception into code 2 without a stack', () => {
   const model = JSON.stringify({ process: [{ type: 'pool', id: 'shop', process_id: 'refund_process',
-    process: [{ id: 'no_type' }] }] });
+    lanes: [null], process: [] }] });
   const { sopPath, jsonPath } = exampleCopy({ sop: rehash(exampleSop, model), model });
   assertRefused(runCli(sopPath), /refund_process\.md/);
   assert.ok(!existsSync(jsonPath));

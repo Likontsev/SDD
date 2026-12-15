@@ -1157,3 +1157,18 @@ test('process.json that is a symlink is code 2, also when the link dangles; the 
     assert.ok(!hasStack(run.stderr), run.stderr);
   }
 });
+
+test('node without a string type gives the same result with and without process.json', () => {
+  const model = JSON.parse(exampleModel);
+  model.process.find((node) => node.id === 'shop').process.splice(1, 0, { id: 'mystery_node' });
+  const modelText = JSON.stringify(model, null, 2);
+  const sop = rehash(exampleSop, modelText);
+  const hash = createHash('sha256').update(modelText).digest('hex');
+  const companion = companionWith((content) => { content.bpmn_sha256 = hash; });
+  const without = runCli(companionDir(null, { sop, model: modelText }));
+  const withCompanion = runCli(companionDir(companion, { sop, model: modelText }));
+  assert.equal(without.status, 0, without.stdout + without.stderr);
+  assert.deepEqual([withCompanion.status, withCompanion.stdout], [without.status, without.stdout],
+    withCompanion.stderr);
+  assert.match(withCompanion.stderr, /неизвестный тип узла .*mystery_node/);
+});

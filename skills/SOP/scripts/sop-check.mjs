@@ -90,15 +90,19 @@ function compact(entries) {
   return result;
 }
 
+// A node is an entry with a string type. Other entries (null, no type) are skipped with their contents,
+// as collectModel skips unknown nodes, and do not count as the previous or first node of a sequence.
+const isNode = (node) => typeof node?.type === 'string';
+
 // Snapshot of the pool whose process_id matches: the model part a SOP is written from.
 // Pure and deterministic: key order is fixed by this code, elements come in document order.
 // Returns null when the model has no such pool.
 export function buildSnapshot(model, processId) {
-  const top = model?.process ?? [];
+  const top = (model?.process ?? []).filter(isNode);
   const pool = top.find((node) => node.type === 'pool' && node.process_id === processId);
   if (!pool) return null;
   const elements = [];
-  const inSequence = (node) => !SNAPSHOT_SKIPPED.has(node.type) && !DATA_TYPES.has(node.type);
+  const inSequence = (node) => isNode(node) && !SNAPSHOT_SKIPPED.has(node.type) && !DATA_TYPES.has(node.type);
   const firstOf = (path = []) => path.find(inSequence)?.id;
   const hasData = (node) => TASK_TYPES.has(node.type) || node.type === 'subProcess';
   // place is { container, previous } for a node of a sequence and { attached_to } for a boundary event.
@@ -120,7 +124,7 @@ export function buildSnapshot(model, processId) {
   const walk = (nodes = [], container) => {
     let previous = null;
     for (const node of nodes) {
-      if (SNAPSHOT_SKIPPED.has(node.type)) continue;
+      if (!isNode(node) || SNAPSHOT_SKIPPED.has(node.type)) continue;
       if (DATA_TYPES.has(node.type)) {
         elements.push(element(node, { container }));
         continue;
@@ -130,7 +134,7 @@ export function buildSnapshot(model, processId) {
       const collapsed = node.type === 'subProcess' && node.expanded === false;
       if (node.type === 'subProcess' && !collapsed) walk(node.process, node.id);
       for (const branch of node.branches ?? []) walk(Array.isArray(branch) ? branch : branch.path, node.id);
-      for (const boundary of node.boundary_events ?? []) {
+      for (const boundary of (node.boundary_events ?? []).filter(isNode)) {
         elements.push(element(boundary, { attached_to: node.id }));
         walk(boundary.path, boundary.id);
       }
