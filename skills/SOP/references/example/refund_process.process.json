@@ -1,0 +1,352 @@
+{
+  "format": "sop-process-spec/1",
+  "process_id": "refund_process",
+  "bpmn": "refund_process.json",
+  "bpmn_sha256": "95a0642b120cf7a7c2ce97bb25118b5ab6ddb630b0af7e1ff8e8806b00a09751",
+  "level": 2,
+  "snapshot": {
+    "pool": {
+      "id": "shop",
+      "label": "Shop",
+      "process_id": "refund_process"
+    },
+    "lanes": [
+      {
+        "id": "support",
+        "label": "Support"
+      },
+      {
+        "id": "billing",
+        "label": "billing-service"
+      }
+    ],
+    "participants": [
+      {
+        "id": "customer",
+        "label": "Customer"
+      }
+    ],
+    "elements": [
+      {
+        "id": "refund_requested",
+        "type": "startEvent",
+        "label": "Refund requested",
+        "lane": "support",
+        "container": "shop",
+        "previous": null,
+        "event": "messageEventDefinition"
+      },
+      {
+        "id": "review_request",
+        "type": "userTask",
+        "label": "Review request",
+        "lane": "support",
+        "container": "shop",
+        "previous": "refund_requested"
+      },
+      {
+        "id": "review_sla",
+        "type": "boundaryEvent",
+        "label": "24 h",
+        "event": "timerEventDefinition",
+        "attached_to": "review_request",
+        "cancel_activity": false,
+        "timer": {
+          "type": "duration",
+          "value": "PT24H"
+        }
+      },
+      {
+        "id": "escalate",
+        "type": "sendTask",
+        "label": "Escalate to lead",
+        "lane": "support",
+        "container": "review_sla",
+        "previous": null
+      },
+      {
+        "id": "escalated",
+        "type": "endEvent",
+        "label": "Escalated",
+        "lane": "support",
+        "container": "review_sla",
+        "previous": "escalate"
+      },
+      {
+        "id": "approved_gw",
+        "type": "exclusiveGateway",
+        "label": "Approved?",
+        "lane": "support",
+        "container": "shop",
+        "previous": "review_request",
+        "branches": [
+          {
+            "condition": "Yes",
+            "first": "issue_refund"
+          },
+          {
+            "condition": "No",
+            "first": "notify_rejected"
+          }
+        ]
+      },
+      {
+        "id": "issue_refund",
+        "type": "serviceTask",
+        "label": "Issue refund",
+        "lane": "billing",
+        "container": "approved_gw",
+        "previous": null
+      },
+      {
+        "id": "refund_failed",
+        "type": "boundaryEvent",
+        "label": "Payment API error",
+        "event": "errorEventDefinition",
+        "attached_to": "issue_refund",
+        "cancel_activity": true,
+        "next": "notify_refunded"
+      },
+      {
+        "id": "refund_manually",
+        "type": "userTask",
+        "label": "Refund manually",
+        "lane": "support",
+        "container": "refund_failed",
+        "previous": null
+      },
+      {
+        "id": "notify_refunded",
+        "type": "sendTask",
+        "label": "Notify customer",
+        "lane": "billing",
+        "container": "approved_gw",
+        "previous": "issue_refund"
+      },
+      {
+        "id": "refunded",
+        "type": "endEvent",
+        "label": "Refunded",
+        "lane": "billing",
+        "container": "approved_gw",
+        "previous": "notify_refunded"
+      },
+      {
+        "id": "notify_rejected",
+        "type": "sendTask",
+        "label": "Send rejection",
+        "lane": "support",
+        "container": "approved_gw",
+        "previous": null
+      },
+      {
+        "id": "rejected",
+        "type": "endEvent",
+        "label": "Rejected",
+        "lane": "support",
+        "container": "approved_gw",
+        "previous": "notify_rejected"
+      }
+    ],
+    "message_flows": [
+      {
+        "id": "request_msg",
+        "source_ref": "customer",
+        "target_ref": "refund_requested",
+        "label": "Refund request"
+      },
+      {
+        "id": "refund_msg",
+        "source_ref": "notify_refunded",
+        "target_ref": "customer",
+        "label": "Refund notice"
+      },
+      {
+        "id": "reject_msg",
+        "source_ref": "notify_rejected",
+        "target_ref": "customer",
+        "label": "Rejection"
+      }
+    ]
+  },
+  "facts": [
+    {
+      "id": "F1",
+      "about": "process",
+      "kind": "term",
+      "value": "Процесс называется «Возврат денег»",
+      "status": "проверить",
+      "source": "выведено из process_id модели refund_process"
+    },
+    {
+      "id": "F2",
+      "about": "billing",
+      "kind": "system",
+      "value": "billing-service - информационная система, а не сотрудник",
+      "status": "проверить",
+      "source": "выведено из названия дорожки billing-service"
+    },
+    {
+      "id": "F3",
+      "about": "review_request",
+      "kind": "output",
+      "value": "Результат операции - ответ «Да» или «Нет» на вопрос развилки approved_gw «Approved?»",
+      "status": "проверить",
+      "source": "выведено из того, что развилка approved_gw идёт сразу после review_request"
+    },
+    {
+      "id": "F4",
+      "about": "refund_manually",
+      "kind": "output",
+      "value": "Результат операции - деньги возвращены клиенту вручную",
+      "status": "проверить",
+      "source": "выведено из названия задачи Refund manually и граничного события refund_failed"
+    },
+    {
+      "id": "F5",
+      "about": "refunded",
+      "kind": "output",
+      "value": "Успешным завершением процесса считается событие refunded",
+      "status": "проверить",
+      "source": "выведено из названия конечного события Refunded"
+    }
+  ],
+  "questions": [
+    {
+      "id": "Q1",
+      "block": 1,
+      "about": "review_request",
+      "text": "Как сотрудник Support рассматривает заявку: какие данные должны быть в заявке, в какой системе он работает, какие шаги выполняет и что делает при ошибке?",
+      "closes": "раздел 7, заявка на возврат, требования; раздел 8, review_request, пункты 4, 5, 6, 13",
+      "status": "open"
+    },
+    {
+      "id": "Q2",
+      "block": 1,
+      "about": "refund_manually",
+      "text": "Как сотрудник Support возвращает деньги вручную: какие данные ему нужны, в какой системе он работает, какие шаги выполняет и что делает, если вернуть деньги не удалось?",
+      "closes": "раздел 8, refund_manually, пункты 4, 5, 6, 13",
+      "status": "open"
+    },
+    {
+      "id": "Q3",
+      "block": 2,
+      "about": "process",
+      "text": "Кто владелец процесса и кто отвечает за этот документ? В каком подразделении работает процесс и на какие подразделения он распространяется?",
+      "closes": "раздел 1, владелец процесса, ответственный за документ, подразделение; раздел 3, подразделения; раздел 5, владелец процесса",
+      "status": "open"
+    },
+    {
+      "id": "Q4",
+      "block": 2,
+      "about": "escalate",
+      "text": "Кто руководитель, которому уходит эскалация, и каким способом её отправляют? Что делать, если отправка не прошла, и куда эскалировать дальше, если руководитель не ответил?",
+      "closes": "раздел 5, руководитель; раздел 8, escalate, кому и каким способом, сбой отправки; раздел 10, review_sla, пункт 6",
+      "status": "open"
+    },
+    {
+      "id": "Q5",
+      "block": 3,
+      "about": "approved_gw",
+      "text": "Кто решает, одобрить ли заявку на возврат, на основании каких данных и по каким критериям?",
+      "closes": "раздел 9, approved_gw, кто решает, данные, критерии",
+      "status": "open"
+    },
+    {
+      "id": "Q6",
+      "block": 3,
+      "about": "refund_requested",
+      "text": "При каких условиях заявку на возврат принимают в работу, что нужно сделать до начала и есть ли ограничения на запуск?",
+      "closes": "раздел 6, условия начала, предварительные действия, ограничения на запуск",
+      "status": "open"
+    },
+    {
+      "id": "Q7",
+      "block": 3,
+      "about": "process",
+      "text": "Какие ситуации процесс не охватывает и какие ещё исключения бывают, кроме таймера 24 ч и ошибки платёжного API?",
+      "closes": "раздел 3, исключённые ситуации; раздел 10, другие исключения",
+      "status": "open"
+    },
+    {
+      "id": "Q8",
+      "block": 3,
+      "about": "refund_failed",
+      "text": "Как сотрудник Support узнаёт, что автоматическая выплата прервалась ошибкой платёжного API, и когда такую ошибку нужно эскалировать?",
+      "closes": "раздел 10, refund_failed, пункты 2, 6",
+      "status": "open"
+    },
+    {
+      "id": "Q9",
+      "block": 3,
+      "about": "notify_refunded",
+      "text": "Что должен сделать сотрудник, если уведомление о возврате не ушло клиенту?",
+      "closes": "раздел 8, notify_refunded, сбой отправки",
+      "status": "open"
+    },
+    {
+      "id": "Q10",
+      "block": 3,
+      "about": "notify_rejected",
+      "text": "Каким способом клиенту отправляют отказ и что делать, если отправка не прошла?",
+      "closes": "раздел 8, notify_rejected, способ и сбой отправки",
+      "status": "open"
+    },
+    {
+      "id": "Q11",
+      "block": 4,
+      "about": "review_request",
+      "text": "Что сотрудник проверяет при рассмотрении заявки, когда рассмотрение считается выполненным, что он фиксирует по итогам и как передаёт результат дальше?",
+      "closes": "раздел 8, review_request, пункты 7, 8, 10, 11",
+      "status": "open"
+    },
+    {
+      "id": "Q12",
+      "block": 4,
+      "about": "refund_manually",
+      "text": "Что сотрудник проверяет при ручном возврате, когда возврат считается выполненным, что он фиксирует по итогам и как передаёт результат дальше?",
+      "closes": "раздел 8, refund_manually, пункты 7, 8, 10, 11",
+      "status": "open"
+    },
+    {
+      "id": "Q13",
+      "block": 4,
+      "about": "process",
+      "text": "Как контролируют процесс: какие показатели смотрят, кто контролирует, как проверяет, по каким критериям оценивает качество и как фиксирует нарушения?",
+      "closes": "раздел 13, показатели, кто контролирует, способы проверки, критерии качества, фиксация нарушений",
+      "status": "open"
+    },
+    {
+      "id": "Q14",
+      "block": 5,
+      "about": "process",
+      "text": "Есть ли сроки для эскалации, автоматической выплаты, ручного возврата, уведомления о возврате и отправки отказа?",
+      "closes": "раздел 12, escalate, issue_refund, refund_manually, notify_refunded, notify_rejected; раздел 8, refund_manually, пункт 12",
+      "status": "open"
+    },
+    {
+      "id": "Q15",
+      "block": 6,
+      "about": "issue_refund",
+      "text": "Какая система стоит за платёжным API, через который выплачивается возврат?",
+      "closes": "раздел 4, платёжный API",
+      "status": "open"
+    },
+    {
+      "id": "Q16",
+      "block": 6,
+      "about": "process",
+      "text": "Какие формы, шаблоны, рабочие инструкции, политики, связанные SOP и таблицы решений используются в процессе, в том числе при рассмотрении заявки и ручном возврате?",
+      "closes": "раздел 14, формы и шаблоны, рабочие инструкции, политики и положения, связанные SOP, таблицы решений DMN; раздел 8, review_request, пункт 14; раздел 8, refund_manually, пункт 14",
+      "status": "open"
+    },
+    {
+      "id": "Q17",
+      "block": 6,
+      "about": "process",
+      "text": "Зачем организации этот процесс и какую ценность он даёт клиенту? Какие документы или данные появляются по итогам и где фиксируется результат?",
+      "closes": "раздел 2, бизнес-задача и ценность; раздел 11, документы и данные, где фиксируется результат",
+      "status": "open"
+    }
+  ]
+}
