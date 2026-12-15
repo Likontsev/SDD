@@ -3,9 +3,9 @@
 // Usage: node sop-check.mjs <path to SOP.md>
 // Exit codes: 0 - consistent, 1 - mismatches found, 2 - SOP, front matter or model cannot be read.
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
-import { readFileSync, existsSync, realpathSync } from 'node:fs';
+import { readFileSync, existsSync, statSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
-import { resolve, dirname } from 'node:path';
+import { resolve, dirname, posix, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 
 const TASK_TYPES = new Set([
@@ -15,12 +15,13 @@ const KNOWN_TYPES = new Set([
   ...TASK_TYPES, 'subProcess', 'pool', 'startEvent', 'endEvent', 'intermediateThrowEvent', 'intermediateCatchEvent',
   'boundaryEvent', 'exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'textAnnotation', 'association',
 ]);
-const REQUIRED_KEYS = ['bpmn', 'bpmn_sha256'];
+const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
+const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
   { kind: 'tasks', no: 8, title: 'Порядок выполнения процесса',
-    missing: 'нет заголовка задачи', unknown: 'такой задачи нет в модели' },
+    missing: 'нет заголовка задачи', unknown: 'такой задачи нет в модели', repeated: 'повторный заголовок задачи' },
   { kind: 'decisions', no: 9, title: 'Условия принятия решений',
     missing: 'нет строки развилки', unknown: 'такой развилки нет в модели' },
   { kind: 'ends', no: 11, title: 'Результаты процесса',
@@ -59,13 +60,14 @@ export function collectModel(model, warn = (message) => console.error(message), 
 
 // True when the model has pools and none of them has the given process_id.
 function poolMissing(model, processId) {
-  const pools = (model.process ?? []).filter((node) => node.type === 'pool');
-  return Boolean(processId) && pools.length > 0 && !pools.some((pool) => pool.process_id === processId);
+  const pools = model.process.filter((node) => node.type === 'pool');
+  return pools.length > 0 && !pools.some((pool) => pool.process_id === processId);
 }
 
 // Reads front matter and the ids the SOP refers to in sections 8, 9 and 11. Returns null without front matter.
+// Lines inside fenced code blocks (```) are not parsed, headings included.
 export function parseSop(text) {
-  const lines = text.replace(/^﻿/, '').replace(/\r\n/g, '\n').split('\n');
+  const lines = text.replace(/^\uFEFF/, '').replace(/\r\n/g, '\n').split('\n');
   const end = lines[0] === '---' ? lines.indexOf('---', 1) : -1;
   if (end < 0) return null;
   const meta = {};
@@ -75,7 +77,13 @@ export function parseSop(text) {
   }
   const refs = { tasks: [], decisions: [], ends: [] };
   let kind = null;
+  let fenced = false;
   for (const line of lines.slice(end + 1)) {
+    if (/^ {0,3}```/.test(line)) {
+      fenced = !fenced;
+      continue;
+    }
+    if (fenced) continue;
     if (line.startsWith('## ')) {
       const title = line.match(/^## +\d+\.\s+(.+?)\s*$/)?.[1];
       kind = CHECKS.find((check) => check.title === title)?.kind ?? null;
@@ -87,10 +95,19 @@ export function parseSop(text) {
   return { meta, refs };
 }
 
+function isAbsolutePath(path) {
+  return posix.isAbsolute(path) || win32.isAbsolute(path) || /^[A-Za-z]:/.test(path);
+}
+
 function frontMatterProblem(sop) {
   if (!sop) return 'нет front matter: файл должен начинаться со строки --- и блока ключ: значение';
   const absent = REQUIRED_KEYS.filter((key) => !sop.meta[key]);
-  return absent.length ? `в front matter нет ключей: ${absent.join(', ')}` : null;
+  if (absent.length) return `в front matter нет ключей: ${absent.join(', ')}`;
+  const { bpmn } = sop.meta;
+  if (isAbsolutePath(bpmn) || !bpmn.endsWith('.json')) {
+    return `ключ bpmn в front matter должен быть относительным путём к файлу .json, а не ${bpmn}`;
+  }
+  return null;
 }
 
 function sha256(text) {
@@ -99,23 +116,28 @@ function sha256(text) {
 
 // Compares SOP text with model text. Returns { code, lines, warnings }.
 export function checkText(sopText, modelText) {
+  const fail = (message) => ({ code: 2, lines: [message], warnings: [] });
   const sop = parseSop(sopText);
   const problem = frontMatterProblem(sop);
-  if (problem) return { code: 2, lines: [problem], warnings: [] };
+  if (problem) return fail(problem);
   let model;
   try {
-    model = JSON.parse(modelText.replace(/^﻿/, ''));
-  } catch (error) {
-    return { code: 2, lines: [`модель не разбирается как JSON: ${error.message}`], warnings: [] };
+    model = JSON.parse(modelText.replace(/^\uFEFF/, ''));
+  } catch {
+    // The parser message quotes the file content, so it is not printed.
+    return fail('модель не разбирается как JSON');
+  }
+  if (!model || typeof model !== 'object' || !Array.isArray(model.process)) {
+    return fail('в модели нет массива process: ожидается объект вида {"process": [...]}');
   }
   const warnings = [];
-  const processId = sop.meta.process_id || null;
+  const processId = sop.meta.process_id;
   const ids = collectModel(model, (message) => warnings.push(message), processId);
   const lines = [];
   if (poolMissing(model, processId)) lines.push(`в модели нет пула с process_id ${processId} (ключ process_id в front matter)`);
 
   const hash = sha256(modelText);
-  if (hash !== sop.meta.bpmn_sha256) {
+  if (hash !== sop.meta.bpmn_sha256.toLowerCase()) {
     const modelIds = new Set([...ids.tasks, ...ids.decisions, ...ids.ends]);
     const sopIds = new Set(Object.values(sop.refs).flat());
     const added = [...modelIds].filter((id) => !sopIds.has(id));
@@ -127,32 +149,59 @@ export function checkText(sopText, modelText) {
     );
   }
   for (const check of CHECKS) {
-    const found = new Set(sop.refs[check.kind]);
+    const refs = sop.refs[check.kind];
+    if (check.repeated) {
+      const repeated = new Set(refs.filter((id, index) => refs.indexOf(id) !== index));
+      for (const id of repeated) lines.push(`раздел ${check.no}: ${check.repeated} ${id}`);
+    }
+    const found = new Set(refs);
     for (const id of ids[check.kind]) if (!found.has(id)) lines.push(`раздел ${check.no}: ${check.missing} ${id}`);
     for (const id of found) if (!ids[check.kind].has(id)) lines.push(`раздел ${check.no}: ${id} - ${check.unknown}`);
   }
   return { code: lines.length ? 1 : 0, lines, warnings };
 }
 
+// Reads a regular file of at most maxBytes. Returns { text } or { problem } without throwing.
+function readRegularFile(path, maxBytes = Infinity) {
+  try {
+    const stat = statSync(path);
+    if (!stat.isFile()) return { problem: `${path} - не обычный файл` };
+    if (stat.size > maxBytes) return { problem: `${path} больше ${maxBytes / 1024 / 1024} МБ` };
+    return { text: readFileSync(path, 'utf8') };
+  } catch (error) {
+    return { problem: `не удалось прочитать ${path} (${error.code ?? 'ошибка чтения'})` };
+  }
+}
+
 // Reads the SOP and the model it points to (path relative to the SOP file).
 export function checkFile(sopPath) {
   const fail = (message) => ({ code: 2, lines: [message], warnings: [] });
   if (!existsSync(sopPath)) return fail(`нет файла SOP: ${sopPath}`);
-  const sopText = readFileSync(sopPath, 'utf8');
-  const sop = parseSop(sopText);
+  const sopFile = readRegularFile(sopPath);
+  if (sopFile.problem) return fail(`SOP: ${sopFile.problem}`);
+  const sop = parseSop(sopFile.text);
   const problem = frontMatterProblem(sop);
   if (problem) return fail(`${sopPath}: ${problem}`);
   const modelPath = resolve(dirname(sopPath), sop.meta.bpmn);
   if (!existsSync(modelPath)) return fail(`нет файла модели ${modelPath} (ключ bpmn в front matter ${sopPath})`);
-  return checkText(sopText, readFileSync(modelPath, 'utf8'));
+  const modelFile = readRegularFile(modelPath, MAX_MODEL_BYTES);
+  if (modelFile.problem) return fail(`модель: ${modelFile.problem} (ключ bpmn в front matter ${sopPath})`);
+  return checkText(sopFile.text, modelFile.text);
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
 if (isMain) {
   const sopPath = process.argv[2];
-  const { code, lines, warnings } = sopPath
-    ? checkFile(sopPath)
-    : { code: 2, lines: ['использование: node sop-check.mjs <путь к SOP.md>'], warnings: [] };
+  let result;
+  try {
+    result = sopPath
+      ? checkFile(sopPath)
+      : { code: 2, lines: ['использование: node sop-check.mjs <путь к SOP.md>'], warnings: [] };
+  } catch (error) {
+    // A model with an unexpected node structure ends up here. The stack is not useful to the reader.
+    result = { code: 2, lines: [`${sopPath}: SOP или модель не читаются (${error.name})`], warnings: [] };
+  }
+  const { code, lines, warnings } = result;
   for (const warning of warnings) console.error(warning);
   if (code === 2) console.error(lines.join('\n'));
   else console.log(code === 0 ? 'OK' : lines.join('\n'));

@@ -1,12 +1,12 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
-import { checkText, collectModel } from './sop-check.mjs';
+import { checkText, checkFile, collectModel } from './sop-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
 const script = join(here, 'sop-check.mjs');
@@ -202,4 +202,167 @@ test('CLI exits 2 with a clear message when front matter is missing', () => {
   const run = runCli(join(dir, 'refund_process.md'));
   assert.equal(run.status, 2);
   assert.match(run.stderr, /front matter/);
+});
+
+// The example SOP with bpmn_sha256 recomputed for another model text, as the SOP skill computes it.
+function rehash(sopText, modelText) {
+  const hash = createHash('sha256').update(modelText.replace(/\r\n/g, '\n')).digest('hex');
+  return sopText.replace(/^bpmn_sha256: .*$/m, `bpmn_sha256: ${hash}`);
+}
+
+function hasStack(output) {
+  return /\n\s+at /.test(output);
+}
+
+test('CLI exits 2 without a stack when the model path is a directory', () => {
+  const dir = mkdtempSync(join(tmp, 'modeldir-'));
+  mkdirSync(join(dir, 'refund_process.json'));
+  writeFileSync(join(dir, 'refund_process.md'), exampleSop);
+  const run = runCli(join(dir, 'refund_process.md'));
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /refund_process\.json/);
+  assert.match(run.stderr, /не обычный файл/);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+});
+
+test('CLI exits 2 without a stack when the SOP path is a directory', () => {
+  const dir = mkdtempSync(join(tmp, 'sopdir-'));
+  const run = runCli(dir);
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /не обычный файл/);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+});
+
+test('model that is JSON null is an unreadable model (code 2)', () => {
+  const result = checkText(exampleSop, 'null');
+  assert.equal(result.code, 2);
+  assert.match(result.lines.join('\n'), /нет массива process/);
+});
+
+test('model that is a JSON array is an unreadable model (code 2)', () => {
+  const result = checkText(exampleSop, '[]');
+  assert.equal(result.code, 2);
+  assert.match(result.lines.join('\n'), /нет массива process/);
+});
+
+test('model whose process is not an array is an unreadable model (code 2)', () => {
+  const result = checkText(exampleSop, '{"process": {}}');
+  assert.equal(result.code, 2);
+  assert.match(result.lines.join('\n'), /нет массива process/);
+});
+
+test('CLI turns an unexpected exception into code 2 without a stack', () => {
+  const dir = mkdtempSync(join(tmp, 'badnode-'));
+  const modelText = '{"process": [null]}';
+  writeFileSync(join(dir, 'refund_process.json'), modelText);
+  writeFileSync(join(dir, 'refund_process.md'), rehash(exampleSop, modelText));
+  const run = runCli(join(dir, 'refund_process.md'));
+  assert.equal(run.status, 2, run.stderr);
+  assert.match(run.stderr, /refund_process\.md/);
+  assert.ok(!hasStack(run.stderr), run.stderr);
+});
+
+test('model with CRLF line endings matches a hash taken after CRLF to LF', () => {
+  const model = exampleModel.replace(/\r?\n/g, '\r\n');
+  assert.ok(model.includes('\r\n'));
+  const result = checkText(exampleSop, model);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('SOP starting with a BOM still passes', () => {
+  const result = checkText(`\uFEFF${exampleSop}`, exampleModel);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('model starting with a BOM still parses; its hash covers the BOM', () => {
+  const model = `\uFEFF${exampleModel}`;
+  const result = checkText(rehash(exampleSop, model), model);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('model without pools is walked whole even when the SOP names a process_id', () => {
+  const shop = JSON.parse(exampleModel).process.find((node) => node.process_id === 'refund_process');
+  const modelText = JSON.stringify({ process: shop.process }, null, 1);
+  const sopText = rehash(exampleSop, modelText);
+  assert.match(sopText, /^process_id: refund_process$/m);
+  const result = checkText(sopText, modelText);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+  assert.ok(!result.lines.some((l) => /нет пула/.test(l)), result.lines.join('\n'));
+});
+
+test('front matter without process_id is a usage error (code 2)', () => {
+  const sop = exampleSop.replace(/^process_id: .*\n/m, '');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 2);
+  assert.match(result.lines.join('\n'), /process_id/);
+});
+
+test('absolute bpmn path is refused (code 2)', () => {
+  const dir = mkdtempSync(join(tmp, 'abs-'));
+  const sopPath = join(dir, 'refund_process.md');
+  writeFileSync(sopPath, exampleSop.replace(/^bpmn: .*$/m, `bpmn: ${join(exampleDir, 'refund_process.json')}`));
+  const result = checkFile(sopPath);
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /bpmn/);
+});
+
+test('bpmn path without the .json suffix is refused (code 2)', () => {
+  const dir = mkdtempSync(join(tmp, 'env-'));
+  writeFileSync(join(dir, '.env'), exampleModel);
+  const sopPath = join(dir, 'refund_process.md');
+  writeFileSync(sopPath, exampleSop.replace(/^bpmn: .*$/m, 'bpmn: .env'));
+  const result = checkFile(sopPath);
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /\.json/);
+});
+
+test('model larger than 5 MB is refused (code 2)', () => {
+  const dir = mkdtempSync(join(tmp, 'big-'));
+  writeFileSync(join(dir, 'refund_process.json'), `{"process": []}${' '.repeat(5 * 1024 * 1024)}`);
+  const sopPath = join(dir, 'refund_process.md');
+  writeFileSync(sopPath, exampleSop);
+  const result = checkFile(sopPath);
+  assert.equal(result.code, 2, result.lines.join('\n'));
+  assert.match(result.lines.join('\n'), /5 МБ/);
+});
+
+test('unparseable model is code 2 and its content is not echoed', () => {
+  const result = checkText(exampleSop, 'SECRET_TOKEN_42 = "do not print"');
+  assert.equal(result.code, 2);
+  const out = result.lines.join('\n');
+  assert.match(out, /не разбирается как JSON/);
+  assert.ok(!/SECRET|do not print/.test(out), out);
+});
+
+test('script source has no invisible BOM literals', () => {
+  assert.ok(!readFileSync(script, 'utf8').includes('\uFEFF'));
+});
+
+test('bpmn_sha256 is compared case-insensitively', () => {
+  const sop = exampleSop.replace(/^bpmn_sha256: (.*)$/m, (line, hash) => `bpmn_sha256: ${hash.toUpperCase()}`);
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('fenced code in section 8 is not parsed, including headings', () => {
+  const fence = '```\n### ghost_task - Призрак\n## 11. Результаты процесса\n`ghost_end` - Призрак\n```\n\n';
+  const sop = broken('### notify_rejected - ', `${fence}### notify_rejected - `);
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('fenced code in sections 9 and 11 is not parsed', () => {
+  const sop = broken('`approved_gw` - Заявка одобрена?', '```\n`ghost_gw` - Призрак\n```\n\n`approved_gw` - Заявка одобрена?')
+    .replace('`rejected` - Заявка отклонена', '```\n`ghost_end` - Призрак\n```\n\n`rejected` - Заявка отклонена');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('repeated heading of the same task in section 8 is reported', () => {
+  const sop = broken('### escalate - Эскалировать руководителю\n',
+    '### escalate - Эскалировать руководителю\n\nТекст.\n\n### escalate - Эскалировать руководителю\n');
+  const result = checkText(sop, exampleModel);
+  assert.equal(result.code, 1);
+  assert.ok(result.lines.some((l) => /раздел 8/.test(l) && /повтор/.test(l) && /\bescalate\b/.test(l)),
+    result.lines.join('\n'));
 });
