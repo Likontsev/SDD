@@ -1,10 +1,25 @@
+#!/usr/bin/env node
 // sop-impact: what changed between the model snapshot stored in process.json and the current model,
 // and which SOP sections, facts and questions the changes touch.
+// Usage: node sop-impact.mjs <path to SOP.md> [--model <path to .json>]
+// The model is the file of the bpmn key in the SOP front matter, or the file given with --model.
+// Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout;
+// 2 - the command line cannot be used, or the SOP, its front matter, process.json or its snapshot, or the model
+// cannot be read (each limited to 5 MB), process.json is a symlink or the model has no pool with the process_id
+// of the SOP; the message in stderr. Model hashes are not compared: only the snapshots decide.
+// Messages name the paths given on the command line, the process.json path derived from the SOP path, key names
+// and ids, never values from the files.
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
 // Report lines name ids, field and part names, types, section numbers, fact and question ids and statuses only:
 // labels and texts of the model and process.json are untrusted data and never reach the output.
-// The module only exports pure functions; importing it runs nothing.
+// Importing the module runs nothing: the CLI runs only when this file is the script node was started with.
+import { realpathSync, existsSync } from 'node:fs';
+import { resolve, dirname } from 'node:path';
+import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
+import {
+  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, processJsonPath, isSymlink, MAX_MODEL_BYTES, REQUIRED_KEYS,
+} from './sop-check.mjs';
 
 // Ids reach the output only in this form, as in sop-check; another id is replaced by its place in the array.
 const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
@@ -224,4 +239,119 @@ export function formatReport(changes, entries, level) {
       `about ${entry.aboutPlace ?? entry.about} (${entry.change})`,
     ].join(' | ')),
   ];
+}
+
+const USAGE = 'использование: node sop-impact.mjs <путь к SOP.md> [--model <путь к .json>]';
+
+// Reads the command line: one SOP path and at most one --model with its value, in any order.
+// Returns { sopPath, modelPath } or null; an unknown argument is not echoed, the usage line is enough.
+function parseArgs(args) {
+  let sopPath;
+  let modelPath;
+  for (let index = 0; index < args.length; index += 1) {
+    const arg = args[index];
+    if (arg === '--model') {
+      if (modelPath !== undefined || index + 1 >= args.length) return null;
+      index += 1;
+      modelPath = args[index];
+    } else if (arg.startsWith('-') || sopPath !== undefined) {
+      return null;
+    } else {
+      sopPath = arg;
+    }
+  }
+  return sopPath === undefined ? null : { sopPath, modelPath };
+}
+
+const MODEL = '(ключ bpmn в front matter)';
+
+// frontMatterProblem quotes the bpmn value, so its rules are reused and the message names keys only.
+function frontMatterMessage(sop) {
+  const problem = frontMatterProblem(sop);
+  if (!problem || !sop) return problem;
+  if (REQUIRED_KEYS.some((key) => !sop.meta[key])) return problem;
+  return 'ключ bpmn в front matter должен быть относительным путём к файлу .json';
+}
+
+// Parses JSON text, a leading BOM allowed. Returns { value } or null without throwing.
+// The parser message quotes the file content, so it is never printed.
+function parseJson(text) {
+  try {
+    return { value: JSON.parse(text.replace(/^\uFEFF/, '')) };
+  } catch {
+    return null;
+  }
+}
+
+const isObject = (value) => value !== null && typeof value === 'object' && !Array.isArray(value);
+
+// Reads process.json next to the SOP: the stored snapshot is the base of the comparison.
+// Returns { content } or { problem }. A link is refused before anything else, so its target is never named.
+function readCompanion(sopPath) {
+  const path = processJsonPath(sopPath);
+  if (isSymlink(path)) return { problem: `${path} - символическая ссылка` };
+  if (!existsSync(path)) return { problem: `нет ${path}: базы для сравнения нет` };
+  const file = readRegularFile(path, MAX_MODEL_BYTES);
+  if (file.problem) return { problem: file.problem };
+  const parsed = parseJson(file.text);
+  if (!parsed) return { problem: `${path} не разбирается как JSON` };
+  if (!isObject(parsed.value)) return { problem: `${path}: ожидается объект JSON` };
+  if (!isObject(parsed.value.snapshot)) return { problem: `${path}: нет snapshot, ожидается объект` };
+  return { content: parsed.value };
+}
+
+// Reads the model: the file given with --model, named as given, or the file of the bpmn key. That path is a value
+// of the SOP, so its messages name the key instead. Returns { model } or { problem }.
+function readModel(sopPath, bpmn, modelPath) {
+  const fromFrontMatter = modelPath === undefined;
+  const path = fromFrontMatter ? resolve(dirname(sopPath), bpmn) : modelPath;
+  const fail = (problem) => ({
+    problem: fromFrontMatter ? `${sopPath}: ${problem.split(path).join('модель')} ${MODEL}` : problem,
+  });
+  if (!existsSync(path)) return fail(fromFrontMatter ? 'нет файла модели' : `нет файла модели ${path}`);
+  const file = readRegularFile(path, MAX_MODEL_BYTES);
+  if (file.problem) return fail(file.problem);
+  const parsed = parseJson(file.text);
+  if (!parsed) return fail(`${path} не разбирается как JSON`);
+  if (!isObject(parsed.value) || !Array.isArray(parsed.value.process)) {
+    return fail('в модели нет массива process: ожидается объект вида {"process": [...]}');
+  }
+  return { model: parsed.value };
+}
+
+// Reads the SOP, the stored snapshot and the model and compares them. Returns { code, lines }.
+function impact({ sopPath, modelPath }) {
+  const fail = (message) => ({ code: 2, lines: [message] });
+  if (!existsSync(sopPath)) return fail(`нет файла SOP: ${sopPath}`);
+  const sopFile = readRegularFile(sopPath, MAX_MODEL_BYTES);
+  if (sopFile.problem) return fail(`SOP: ${sopFile.problem}`);
+  const sop = parseSop(sopFile.text);
+  const problem = frontMatterMessage(sop);
+  if (problem) return fail(`${sopPath}: ${problem}`);
+  const companion = readCompanion(sopPath);
+  if (companion.problem) return fail(companion.problem);
+  const { content } = companion;
+  const model = readModel(sopPath, sop.meta.bpmn, modelPath);
+  if (model.problem) return fail(model.problem);
+  const snapshot = buildSnapshot(model.model, sop.meta.process_id);
+  if (!snapshot) return fail(`${sopPath}: в модели нет пула с process_id из front matter`);
+  const changes = diffSnapshots(content.snapshot, snapshot);
+  if (!changes.length) return { code: 0, lines: ['Изменений нет'] };
+  const related = relatedEntries(changes, content.facts, content.questions);
+  return { code: 1, lines: formatReport(changes, related, content.level) };
+}
+
+const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
+if (isMain) {
+  const args = parseArgs(process.argv.slice(2));
+  let result;
+  try {
+    result = args ? impact(args) : { code: 2, lines: [USAGE] };
+  } catch (error) {
+    // A model with an unexpected node structure ends up here. The stack is not useful to the reader.
+    result = { code: 2, lines: [`${args.sopPath}: SOP, process.json или модель не читаются (${error.name})`] };
+  }
+  if (result.code === 2) console.error(result.lines.join('\n'));
+  else console.log(result.lines.join('\n'));
+  process.exitCode = result.code;
 }
