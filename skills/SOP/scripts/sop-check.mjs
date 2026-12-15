@@ -2,7 +2,8 @@
 // sop-check: mechanical consistency check of a SOP document against its BPMN JSON model.
 // Usage: node sop-check.mjs <path to SOP.md>
 // Exit codes: 0 - consistent, 1 - mismatches found (SOP or process.json),
-// 2 - SOP, front matter, model or an existing process.json cannot be read, or process.json is a symlink.
+// 2 - SOP, front matter, model or an existing process.json cannot be read (SOP, model and process.json are
+// limited to 5 MB each), or process.json is a symlink.
 // Format contract: skills/SOP/references/sop-template.md, section "Машинно-читаемые части".
 // The process.json companion next to the SOP is checked when present.
 // Its format contract: skills/SOP/references/process-spec.md.
@@ -458,7 +459,7 @@ function checkCompanion(path, meta, modelText) {
 export function checkFile(sopPath) {
   const fail = (message) => ({ code: 2, lines: [message], warnings: [] });
   if (!existsSync(sopPath)) return fail(`нет файла SOP: ${sopPath}`);
-  const sopFile = readRegularFile(sopPath);
+  const sopFile = readRegularFile(sopPath, MAX_MODEL_BYTES);
   if (sopFile.problem) return fail(`SOP: ${sopFile.problem}`);
   const sop = parseSop(sopFile.text);
   const problem = frontMatterProblem(sop);

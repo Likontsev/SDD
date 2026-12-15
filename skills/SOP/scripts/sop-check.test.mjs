@@ -1203,3 +1203,14 @@ test('element id repeated in the stored snapshot is compared by its first entry'
     assert.deepEqual(result.lines, [line]);
   }
 });
+
+test('SOP larger than 5 MB is code 2; a SOP of exactly 5 MB is still read', () => {
+  const limit = 5 * 1024 * 1024;
+  const padded = (bytes) => exampleSop + ' '.repeat(bytes - Buffer.byteLength(exampleSop));
+  const big = runCli(companionDir(exampleCompanion, { sop: padded(limit + 1) }));
+  assert.equal(big.status, 2, big.stdout + big.stderr);
+  assert.match(big.stderr, /SOP: .*refund_process\.md больше 5 МБ/);
+  assert.ok(!hasStack(big.stderr), big.stderr);
+  const edge = runCli(companionDir(exampleCompanion, { sop: padded(limit) }));
+  assert.equal(edge.status, 0, edge.stdout + edge.stderr);
+});

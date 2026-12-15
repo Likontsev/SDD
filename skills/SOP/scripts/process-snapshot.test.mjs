@@ -631,6 +631,17 @@ test('model larger than 5 MB is code 2', () => {
   assert.ok(!existsSync(jsonPath));
 });
 
+test('SOP larger than 5 MB is code 2; a SOP of exactly 5 MB is still read', () => {
+  const limit = 5 * 1024 * 1024;
+  const padded = (bytes) => exampleSop + ' '.repeat(bytes - Buffer.byteLength(exampleSop));
+  const big = exampleCopy({ sop: padded(limit + 1) });
+  assertRefused(runCli(big.sopPath), /SOP: .*refund_process\.md больше 5 МБ/);
+  assert.ok(!existsSync(big.jsonPath));
+  const edge = exampleCopy({ sop: padded(limit) });
+  const run = runCli(edge.sopPath);
+  assert.equal(run.status, 0, run.stderr);
+});
+
 test('model without a pool for the process_id of the SOP is code 2 and the process_id is not printed', () => {
   const { sopPath, jsonPath } = exampleCopy({
     sop: exampleSop.replace(/^process_id: .*$/m, 'process_id: hidden_process'),

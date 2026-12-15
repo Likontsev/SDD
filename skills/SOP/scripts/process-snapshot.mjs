@@ -2,8 +2,8 @@
 // process-snapshot: writes the snapshot of the BPMN model next to a SOP as <name>.process.json.
 // Usage: node process-snapshot.mjs <path to SOP.md>
 // Exit codes: 0 - file written, 1 - model hash differs from bpmn_sha256 of the SOP (nothing written),
-// 2 - SOP, front matter, model or existing process.json cannot be read, process.json is a symlink
-// or cannot be written (nothing written).
+// 2 - SOP, front matter, model or existing process.json cannot be read (each limited to 5 MB),
+// process.json is a symlink or cannot be written (nothing written).
 // Messages name the paths given on the command line and key names, never values from the files.
 // Format contract: skills/SOP/references/process-spec.md.
 import { writeFileSync, existsSync, openSync, closeSync, renameSync, unlinkSync } from 'node:fs';
@@ -77,7 +77,7 @@ function writeAtomically(path, text) {
 function writeSnapshot(sopPath) {
   const fail = (message) => ({ code: 2, lines: [message] });
   if (!existsSync(sopPath)) return fail(`нет файла SOP: ${sopPath}`);
-  const sopFile = readRegularFile(sopPath);
+  const sopFile = readRegularFile(sopPath, MAX_MODEL_BYTES);
   if (sopFile.problem) return fail(`SOP: ${sopFile.problem}`);
   const sop = parseSop(sopFile.text);
   const problem = frontMatterMessage(sop);
