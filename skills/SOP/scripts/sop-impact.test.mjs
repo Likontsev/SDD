@@ -1,6 +1,8 @@
 import test, { after } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, writeFileSync, mkdtempSync, rmSync, unlinkSync } from 'node:fs';
+import {
+  readFileSync, writeFileSync, mkdtempSync, mkdirSync, rmSync, unlinkSync, symlinkSync, existsSync, readdirSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -530,4 +532,164 @@ test('CLI: without arguments, with an unknown argument or an extra positional on
     assertRefused(runCli(...args), /использование: node sop-impact\.mjs <путь к SOP\.md> \[--model <путь к \.json>\]/,
       'hidden');
   }
+});
+
+const MB5 = 5 * 1024 * 1024;
+
+test('CLI: a missing SOP is code 2', () => {
+  const dir = mkdtempSync(join(tmp, 'nosop-'));
+  assertRefused(runCli(join(dir, 'absent.md')), /нет файла SOP: .*absent\.md/);
+});
+
+test('CLI: a SOP path that is a directory is code 2', () => {
+  const dir = mkdtempSync(join(tmp, 'sopdir-'));
+  mkdirSync(join(dir, 'refund_process.md'));
+  assertRefused(runCli(join(dir, 'refund_process.md')), /не обычный файл/);
+});
+
+test('CLI: a SOP larger than 5 MB is code 2', () => {
+  const { sopPath } = exampleCopy({ sop: exampleSop + ' '.repeat(MB5) });
+  assertRefused(runCli(sopPath), /SOP: .*refund_process\.md больше 5 МБ/);
+});
+
+test('CLI: a SOP without front matter is code 2', () => {
+  const { sopPath } = exampleCopy({ sop: exampleSop.replace(/^---\r?\n/, '') });
+  assertRefused(runCli(sopPath), /нет front matter/);
+});
+
+test('CLI: front matter without a required key is code 2 and names the key', () => {
+  const { sopPath } = exampleCopy({ sop: exampleSop.replace(/^process_id: .*\r?\n/m, '') });
+  assertRefused(runCli(sopPath), /в front matter нет ключей: process_id/);
+});
+
+test('CLI: bpmn that is not a relative .json path is code 2 and its value is not printed', () => {
+  for (const bpmn of ['C:/hidden_dir_7f3a/model.json', 'hidden_value_7f3a.txt']) {
+    const { sopPath } = exampleCopy({ sop: exampleSop.replace(/^bpmn: .*$/m, `bpmn: ${bpmn}`) });
+    assertRefused(runCli(sopPath), /ключ bpmn в front matter должен быть относительным путём к файлу \.json/,
+      'hidden');
+  }
+});
+
+test('CLI: a missing process.json is code 2 and names its path', () => {
+  const { sopPath } = exampleCopy({ companion: null });
+  assertRefused(runCli(sopPath), /нет .*refund_process\.process\.json/);
+});
+
+test('CLI: a process.json that is not JSON is code 2 and its content is not echoed', () => {
+  const { sopPath } = exampleCopy({ companion: '{"facts": [HIDDEN_FACT_7f3a' });
+  assertRefused(runCli(sopPath), /refund_process\.process\.json не разбирается как JSON/, 'HIDDEN');
+});
+
+test('CLI: a process.json that is not an object is code 2', () => {
+  for (const companion of ['[]', 'null', '"text"', '42']) {
+    const { sopPath } = exampleCopy({ companion });
+    assertRefused(runCli(sopPath), /refund_process\.process\.json: ожидается объект JSON/);
+  }
+});
+
+test('CLI: a process.json larger than 5 MB is code 2', () => {
+  const { sopPath } = exampleCopy({ companion: exampleCompanion + ' '.repeat(MB5) });
+  assertRefused(runCli(sopPath), /refund_process\.process\.json больше 5 МБ/);
+});
+
+test('CLI: a process.json path that is a directory is code 2', () => {
+  const { sopPath, jsonPath } = exampleCopy({ companion: null });
+  mkdirSync(jsonPath);
+  assertRefused(runCli(sopPath), /не обычный файл/);
+});
+
+test('CLI: a process.json without snapshot or with a snapshot that is not an object is code 2', () => {
+  for (const snapshot of [undefined, null, [], 'hidden_text_7f3a']) {
+    const companion = JSON.parse(exampleCompanion);
+    if (snapshot === undefined) delete companion.snapshot;
+    else companion.snapshot = snapshot;
+    const { sopPath } = exampleCopy({ companion: JSON.stringify(companion) });
+    assertRefused(runCli(sopPath), /refund_process\.process\.json: нет snapshot/, 'hidden');
+  }
+});
+
+// Creates a symbolic link, or skips the test when the OS does not allow it. Returns true when the link exists.
+function symlinkOrSkip(t, target, path) {
+  try {
+    symlinkSync(target, path, 'file');
+    return true;
+  } catch (error) {
+    t.skip(`symlink is not available here (${error.code})`);
+    return false;
+  }
+}
+
+test('CLI: a process.json that is a symlink is code 2 and the target is not named', (t) => {
+  const { sopPath, jsonPath } = exampleCopy({ companion: null });
+  const outside = mkdtempSync(join(tmp, 'outside-'));
+  const target = join(outside, 'foreign_target_7f3a.json');
+  writeFileSync(target, exampleCompanion);
+  if (!symlinkOrSkip(t, target, jsonPath)) return;
+  assertRefused(runCli(sopPath), /refund_process\.process\.json - символическая ссылка/, 'foreign_target_7f3a', outside);
+});
+
+test('CLI: a process.json that is a dangling symlink is code 2 and the target is not created', (t) => {
+  const { sopPath, jsonPath } = exampleCopy({ companion: null });
+  const outside = mkdtempSync(join(tmp, 'outside-'));
+  const target = join(outside, 'dangling_target_7f3a.json');
+  if (!symlinkOrSkip(t, target, jsonPath)) return;
+  assertRefused(runCli(sopPath), /символическая ссылка/, 'dangling_target_7f3a', outside);
+  assert.deepEqual(readdirSync(outside), []);
+});
+
+test('CLI: a missing model of the front matter is code 2 and the bpmn value is not printed', () => {
+  const { sopPath } = exampleCopy({ sop: exampleSop.replace(/^bpmn: .*$/m, 'bpmn: hidden_model_7f3a.json') });
+  assertRefused(runCli(sopPath), /нет файла модели \(ключ bpmn в front matter\)/, 'hidden_model');
+});
+
+test('CLI: a model of the front matter that is a directory is code 2 and the bpmn value is not printed', () => {
+  const { dir, sopPath } = exampleCopy({ sop: exampleSop.replace(/^bpmn: .*$/m, 'bpmn: hidden_dir_7f3a.json') });
+  mkdirSync(join(dir, 'hidden_dir_7f3a.json'));
+  assertRefused(runCli(sopPath), /модель - не обычный файл \(ключ bpmn в front matter\)/, 'hidden_dir');
+});
+
+test('CLI: a model of the front matter larger than 5 MB is code 2 and its path is not printed', () => {
+  const { sopPath } = exampleCopy({ model: exampleModel + ' '.repeat(MB5) });
+  assertRefused(runCli(sopPath), /модель больше 5 МБ \(ключ bpmn в front matter\)/, 'refund_process.json');
+});
+
+test('CLI: a model of the front matter that is not JSON is code 2 and its content is not echoed', () => {
+  const { sopPath } = exampleCopy({ model: 'HIDDEN_TOKEN_7f3a = "do not print"' });
+  assertRefused(runCli(sopPath), /модель не разбирается как JSON \(ключ bpmn в front matter\)/, 'HIDDEN', 'do not print');
+});
+
+test('CLI: a model without a process array is code 2', () => {
+  for (const model of ['null', '[]', '{"process": {}}']) {
+    const { sopPath } = exampleCopy({ model });
+    assertRefused(runCli(sopPath), /в модели нет массива process/);
+  }
+});
+
+test('CLI: a model from --model that is missing, a directory, larger than 5 MB or not JSON is code 2', () => {
+  const { dir, sopPath } = exampleCopy();
+  const absent = join(dir, 'absent.proposed.json');
+  assertRefused(runCli(sopPath, '--model', absent), /нет файла модели .*absent\.proposed\.json/);
+  const folder = join(dir, 'folder.proposed.json');
+  mkdirSync(folder);
+  assertRefused(runCli(sopPath, '--model', folder), /folder\.proposed\.json - не обычный файл/);
+  const big = join(dir, 'big.proposed.json');
+  writeFileSync(big, exampleModel + ' '.repeat(MB5));
+  assertRefused(runCli(sopPath, '--model', big), /big\.proposed\.json больше 5 МБ/);
+  const broken = join(dir, 'broken.proposed.json');
+  writeFileSync(broken, '{"process": [HIDDEN_TOKEN_7f3a');
+  assertRefused(runCli(sopPath, '--model', broken), /broken\.proposed\.json не разбирается как JSON/, 'HIDDEN');
+});
+
+test('CLI: a model without a pool for the process_id of the SOP is code 2 and the process_id is not printed', () => {
+  const { sopPath } = exampleCopy({ sop: exampleSop.replace(/^process_id: .*$/m, 'process_id: hidden_process_7f3a') });
+  assertRefused(runCli(sopPath), /в модели нет пула с process_id из front matter/, 'hidden_process');
+  const pools = exampleCopy({ model: JSON.stringify({ process: [{ type: 'task', id: 'work', label: 'Work' }] }) });
+  assertRefused(runCli(pools.sopPath), /в модели нет пула/);
+});
+
+test('CLI: an unexpected exception is code 2 without a stack', () => {
+  const model = JSON.stringify({ process: [{ type: 'pool', id: 'shop', process_id: 'refund_process',
+    lanes: [null], process: [] }] });
+  const { sopPath } = exampleCopy({ model });
+  assertRefused(runCli(sopPath), /refund_process\.md: SOP, process\.json или модель не читаются \(TypeError\)/);
 });
