@@ -4,8 +4,8 @@
 // the answer the agent must give. Every case passes sop-check with code 0: the defect is visible by meaning only.
 // Usage: node validator-cases.mjs <empty or missing directory>
 // Exit codes: 0 - eight case directories written, 2 - no argument, the target is not an empty directory,
-// a reference file cannot be read, or a line an edit looks for is missing from the reference or found more than once.
-// On code 2 nothing is written.
+// a reference file cannot be read, a line an edit looks for is missing from the reference or found more than once
+// (nothing is written: every case is built in memory first), or a write fails (cases written so far stay).
 // Format of expected.json and the list of cases: spec/SPEC-sop-validator.md, "Случаи для проверки агента".
 import { readFileSync, writeFileSync, mkdirSync, readdirSync, statSync, realpathSync } from 'node:fs';
 import { join, dirname } from 'node:path';
