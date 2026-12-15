@@ -132,6 +132,10 @@ failure falls back to a manual refund. Look at the two exception paths: the SLA 
 - A delta spec carries the to-be models of the change under its own `docs/bpmn/<delta-slug>/`; when the delta ships, the original models are re-rendered to the new state and the delta copies are removed.
 - An out-of-date model is a defect: fix it or delete it.
 
+## Optional: SOP for the people in the process
+
+If a process has `userTask` or `manualTask` steps, you may also prepare a standard operating procedure (SOP) for the staff who perform them with the `sdd:SOP` skill: it writes `docs/sop/<process-id>.md` from the model's `.json` and the process owner's answers, and its `sop-check` script keeps the SOP in step with the model. The SOP is optional and is not part of the spec: the BPMN section is complete without it, and the `SDD` phases never call the skill.
+
 ## Review checklist
 
 - [ ] The section exists; every business process the module touches has a model, or the section says `None: <reason>` and the reason holds.
