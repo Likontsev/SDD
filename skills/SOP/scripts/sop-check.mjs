@@ -58,6 +58,9 @@ export function collectModel(model, warn = (message) => console.error(message), 
   return ids;
 }
 
+// Artifacts that are not process elements: they stay out of the snapshot and out of sequences.
+const SNAPSHOT_SKIPPED = new Set(['textAnnotation', 'association']);
+
 // Builds an object with keys in the given order, leaving out undefined, empty strings and empty arrays.
 // false and null are kept: cancel_activity: false and previous: null carry meaning.
 function compact(entries) {
@@ -77,16 +80,34 @@ export function buildSnapshot(model, processId) {
   const pool = top.find((node) => node.type === 'pool' && node.process_id === processId);
   if (!pool) return null;
   const elements = [];
+  const firstOf = (path = []) => path.find((node) => !SNAPSHOT_SKIPPED.has(node.type))?.id;
+  // place is { container, previous } for a node of a sequence and { attached_to } for a boundary event.
+  const element = (node, place) => compact([
+    ['id', node.id], ['type', node.type], ['label', node.label], ['lane', node.lane_id],
+    ['container', place.container], ['previous', place.previous],
+    ['event', node.type.endsWith('Event') ? node.eventDefinition : undefined],
+    ['branches', node.branches?.map((branch) => Array.isArray(branch)
+      ? compact([['first', firstOf(branch)]])
+      : compact([['condition', branch.condition], ['first', firstOf(branch.path)]]))],
+    ['attached_to', place.attached_to], ['cancel_activity', node.cancel_activity],
+    ['timer', node.timer && Object.fromEntries(Object.keys(node.timer).sort().map((key) => [key, node.timer[key]]))],
+    ['next', node.next],
+  ]);
   // Walks one sequence: every flow node in it gets the container id and the id of the node before it.
+  // The order of nested walks is the one of collectModel: the node, its contents, branches, boundary events.
   const walk = (nodes = [], container) => {
     let previous = null;
     for (const node of nodes) {
-      elements.push(compact([
-        ['id', node.id], ['type', node.type], ['label', node.label], ['lane', node.lane_id],
-        ['container', container], ['previous', previous],
-        ['event', node.type.endsWith('Event') ? node.eventDefinition : undefined],
-      ]));
+      if (SNAPSHOT_SKIPPED.has(node.type)) continue;
+      elements.push(element(node, { container, previous }));
       previous = node.id;
+      const collapsed = node.type === 'subProcess' && node.expanded === false;
+      if (node.type === 'subProcess' && !collapsed) walk(node.process, node.id);
+      for (const branch of node.branches ?? []) walk(Array.isArray(branch) ? branch : branch.path, node.id);
+      for (const boundary of node.boundary_events ?? []) {
+        elements.push(element(boundary, { attached_to: node.id }));
+        walk(boundary.path, boundary.id);
+      }
     }
   };
   walk(pool.process, pool.id);
