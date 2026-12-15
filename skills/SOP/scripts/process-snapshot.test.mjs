@@ -388,3 +388,66 @@ test('CLI derives the process.json path from the SOP path only', () => {
   assert.equal(run.stdout, `${noSuffix}.process.json\n`);
   assert.ok(existsSync(`${noSuffix}.process.json`));
 });
+
+test('CLI keeps format, level, facts, questions and unknown keys and puts keys in the canonical order', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  const facts = [{ id: 'F1', about: 'process', kind: 'role', text: 'x' }];
+  const questions = [{ id: 'Q1', about: 'check_request', status: 'open', text: 'y' }];
+  writeFileSync(jsonPath, JSON.stringify({
+    extra: { keep: true }, questions, snapshot: { stale: true }, level: 2, facts,
+    bpmn_sha256: 'old', format: 'process-spec/1', process_id: 'old', zeta: 1,
+  }));
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  const written = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  assert.deepEqual(Object.keys(written), [
+    'format', 'process_id', 'bpmn', 'bpmn_sha256', 'level', 'snapshot', 'facts', 'questions', 'extra', 'zeta',
+  ]);
+  assert.equal(written.format, 'process-spec/1');
+  assert.equal(written.level, 2);
+  assert.deepEqual(written.facts, facts);
+  assert.deepEqual(written.questions, questions);
+  assert.deepEqual(written.extra, { keep: true });
+  assert.equal(written.process_id, 'refund_process');
+  assert.equal(written.bpmn, 'refund_process.json');
+  assert.equal(written.bpmn_sha256, '95a0642b120cf7a7c2ce97bb25118b5ab6ddb630b0af7e1ff8e8806b00a09751');
+  assert.deepEqual(written.snapshot, buildSnapshot(JSON.parse(exampleModel), 'refund_process'));
+});
+
+test('CLI does not invent absent keys of an existing file', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  writeFileSync(jsonPath, '{"note": "kept"}');
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.deepEqual(Object.keys(JSON.parse(readFileSync(jsonPath, 'utf8'))),
+    ['process_id', 'bpmn', 'bpmn_sha256', 'snapshot', 'note']);
+});
+
+test('CLI keeps an unknown __proto__ key of an existing file as a plain key', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  writeFileSync(jsonPath, '{"__proto__": {"polluted": true}, "facts": [], "questions": []}');
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  const text = readFileSync(jsonPath, 'utf8');
+  assert.match(text, /\n {2}"__proto__": \{\n {4}"polluted": true\n {2}\}\n\}\n$/);
+});
+
+test('two runs give the same bytes, also after the file is rewritten with another indent and CRLF', () => {
+  const { sopPath, jsonPath } = exampleCopy();
+  runCli(sopPath);
+  const content = JSON.parse(readFileSync(jsonPath, 'utf8'));
+  content.level = 1;
+  content.facts = [{ id: 'F1', about: 'process', kind: 'role', text: 'Поддержка' }];
+  content.questions = [{ id: 'Q1', about: 'process', status: 'open', text: 'Кто?' }];
+  content.custom = ['a', 'b'];
+  writeFileSync(jsonPath, JSON.stringify(content));
+  runCli(sopPath);
+  const first = readFileSync(jsonPath);
+  assert.ok(first.includes('"Поддержка"'));
+  writeFileSync(jsonPath, `\uFEFF${JSON.stringify(content, null, 4).replace(/\n/g, '\r\n')}\r\n`);
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.ok(readFileSync(jsonPath).equals(first));
+  runCli(sopPath);
+  assert.ok(readFileSync(jsonPath).equals(first));
+});
