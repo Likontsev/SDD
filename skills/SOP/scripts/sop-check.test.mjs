@@ -716,3 +716,29 @@ test('broken SOP without process.json keeps its code 1 lines and gives exactly o
   assert.equal(result.warnings.length, 1);
   assert.match(result.warnings[0], /refund_process\.process\.json/);
 });
+
+// Facts and questions of process.json (task 5) and the safe output of ids.
+
+test('snapshot lines print an id that is not safe as a placeholder, from the file and from the model', () => {
+  const marker = 'LEAK_MARKER_9c1e';
+  const unsafe = `ghost\n${marker}`;
+  const fromFile = companionWith((content) => {
+    content.snapshot.elements.push({ id: unsafe, type: 'userTask', label: 'Ghost', container: 'shop' });
+  });
+  const from = '{"type": "userTask", "id": "review_request", "label": "Review request", "lane_id": "support",';
+  assert.ok(exampleModel.includes(from), 'fixture no longer contains the review_request node');
+  const model = exampleModel.replace(from,
+    `{"type": "dataObject", "id": ${JSON.stringify(unsafe)}, "label": "Request", "lane_id": "support"},\n     ${from}`);
+  const cases = [
+    { sopPath: companionDir(fromFile), line: 'process.json: снимок расходится с моделью: пропали из модели: <id не по шаблону>' },
+    { sopPath: companionDir(exampleCompanion, { sop: rehash(exampleSop, model), model }),
+      line: 'process.json: снимок расходится с моделью: добавлены в модели: <id не по шаблону>' },
+  ];
+  for (const { sopPath, line } of cases) {
+    const run = runCli(sopPath);
+    assert.equal(run.status, 1, `${run.stdout}${run.stderr}`);
+    assert.ok(run.stdout.split('\n').includes(line), run.stdout);
+    assert.ok(!run.stdout.includes(marker), run.stdout);
+    assert.ok(!run.stderr.includes(marker), run.stderr);
+  }
+});

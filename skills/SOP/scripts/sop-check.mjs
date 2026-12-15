@@ -24,6 +24,9 @@ export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 const PROCESS_FORMAT = 'sop-process-spec/1';
 const SNAPSHOT_PARTS = ['pool', 'lanes', 'participants', 'elements', 'message_flows'];
+// Ids from process.json and the model reach the output only in this form, other ids are replaced.
+const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+const UNSAFE_ID = '<id не по шаблону>';
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
 const CHECKS = [
@@ -264,6 +267,10 @@ export function processJsonPath(sopPath) {
   return sopPath.endsWith('.md') ? `${sopPath.slice(0, -'.md'.length)}.process.json` : `${sopPath}.process.json`;
 }
 
+function safeId(id) {
+  return typeof id === 'string' && SAFE_ID.test(id) ? id : UNSAFE_ID;
+}
+
 // Compares the snapshot stored in process.json with the snapshot of the current model (null without the pool).
 // Lines name parts and element ids only. Key order does not matter, array order does.
 function snapshotLines(stored, built) {
@@ -298,10 +305,11 @@ function elementLines(stored, built) {
   const added = [...now.keys()].filter((id) => !was.has(id));
   const removed = [...was.keys()].filter((id) => !now.has(id));
   const changed = [...now.keys()].filter((id) => was.has(id) && !isDeepStrictEqual(was.get(id), now.get(id)));
+  const list = (ids) => ids.map(safeId).join(', ');
   return [
-    added.length && `добавлены в модели: ${added.join(', ')}`,
-    removed.length && `пропали из модели: ${removed.join(', ')}`,
-    changed.length && `изменены: ${changed.join(', ')}`,
+    added.length && `добавлены в модели: ${list(added)}`,
+    removed.length && `пропали из модели: ${list(removed)}`,
+    changed.length && `изменены: ${list(changed)}`,
   ].filter(Boolean);
 }
 
