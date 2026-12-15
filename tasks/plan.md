@@ -80,7 +80,7 @@ buildSnapshot в sop-check.mjs (задача 1)
 - [x] Все 7 критериев спецификации выполнены, Definition of Done соблюдён
 - [x] Ревью `sdd:sdd-reviewer` (ось безопасности через `security-audit`), Critical и required закрыты
 - [x] После выпуска итог внесён в `spec/SPEC-sop.md` (в том числе таблица трассировки BPMN), дельта получает `Status: implemented`
-- [ ] Push в `main` только с согласия пользователя, перед ним проверка на секреты и личную почту
+- [x] Push в `main` только с согласия пользователя, перед ним проверка на секреты и личную почту
 
 ## Risks and Mitigations
 

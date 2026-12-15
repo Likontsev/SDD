@@ -192,4 +192,4 @@ Spec: `spec/SPEC-process-spec.md` · Plan: `tasks/plan.md`
 - [x] Все 7 критериев спецификации выполнены, Definition of Done соблюдён
 - [x] Ревью `sdd:sdd-reviewer` на итоговом ref, ось безопасности через `security-audit`; Critical и required закрыты, Optional и Nit исправлены или внесены в «Out of Scope» спецификации
 - [x] Итог внесён в `spec/SPEC-sop.md` (таблица трассировки BPMN), дельта получает `Status: implemented`
-- [ ] Push в `main` с согласия пользователя после проверки на секреты и личную почту
+- [x] Push в `main` с согласия пользователя после проверки на секреты и личную почту
