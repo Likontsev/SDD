@@ -800,3 +800,13 @@ test('CLI: two runs on the same input give the same stdout and stderr byte for b
     assert.equal(second.stderr, first.stderr);
   }
 });
+
+test('CLI: a model with another hash but the same snapshot is code 0, hashes are not compared', () => {
+  // Another indent and a top-level key the snapshot does not keep: the bytes and the hash change, the snapshot not.
+  const reformatted = JSON.stringify({ ...JSON.parse(exampleModel), extra_layout_hint: 1 }, null, 4);
+  assert.notEqual(reformatted, exampleModel);
+  const { sopPath } = exampleCopy({ model: reformatted });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(run.stdout, 'Изменений нет\n');
+});
