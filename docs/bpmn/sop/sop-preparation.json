@@ -60,6 +60,30 @@
           ]
         },
         {
+          "type": "exclusiveGateway",
+          "id": "changed_gw",
+          "label": "Модель изменилась?",
+          "has_join": false,
+          "lane_id": "claude",
+          "branches": [
+            {
+              "condition": "Да",
+              "path": [
+                {
+                  "type": "scriptTask",
+                  "id": "analyze_impact",
+                  "label": "Проанализировать влияние",
+                  "lane_id": "claude"
+                }
+              ]
+            },
+            {
+              "condition": "Нет",
+              "path": []
+            }
+          ]
+        },
+        {
           "type": "serviceTask",
           "id": "draft_sop",
           "label": "Написать черновик",
@@ -103,6 +127,11 @@
           "has_join": false,
           "lane_id": "claude",
           "branches": [
+            {
+              "condition": "Модель изменилась",
+              "path": [],
+              "next": "analyze_impact"
+            },
             {
               "condition": "Расхождения",
               "path": [
@@ -193,6 +222,36 @@
                           "lane_id": "claude"
                         }
                       ]
+                    },
+                    {
+                      "condition": "Править модель",
+                      "path": [
+                        {
+                          "type": "subProcess",
+                          "id": "edit_model",
+                          "label": "Поправить модель",
+                          "expanded": false,
+                          "lane_id": "claude",
+                          "process": [
+                            {
+                              "type": "startEvent",
+                              "id": "edit_started",
+                              "label": "Принято предложение"
+                            },
+                            {
+                              "type": "userTask",
+                              "id": "agree_edit",
+                              "label": "Согласовать правку модели"
+                            },
+                            {
+                              "type": "endEvent",
+                              "id": "edit_finished",
+                              "label": "Правка завершена"
+                            }
+                          ]
+                        }
+                      ],
+                      "next": "analyze_impact"
                     },
                     {
                       "condition": "Нет",

@@ -13,6 +13,9 @@
       </lane>
       <lane id="claude" name="Claude (скилл SOP)">
         <flowNodeRef>read_bpmn</flowNodeRef>
+        <flowNodeRef>changed_gw</flowNodeRef>
+        <flowNodeRef>analyze_impact-merge</flowNodeRef>
+        <flowNodeRef>analyze_impact</flowNodeRef>
         <flowNodeRef>gaps_gw</flowNodeRef>
         <flowNodeRef>run_check-merge</flowNodeRef>
         <flowNodeRef>run_check</flowNodeRef>
@@ -23,6 +26,7 @@
         <flowNodeRef>meaning_gw</flowNodeRef>
         <flowNodeRef>set_approved</flowNodeRef>
         <flowNodeRef>sop_approved</flowNodeRef>
+        <flowNodeRef>edit_model</flowNodeRef>
         <flowNodeRef>bpmn_unavailable</flowNodeRef>
         <flowNodeRef>report_missing</flowNodeRef>
         <flowNodeRef>stopped</flowNodeRef>
@@ -42,10 +46,26 @@
     </startEvent>
     <serviceTask id="read_bpmn" name="Прочитать BPMN">
       <incoming>sop_requested-read_bpmn</incoming>
-      <outgoing>read_bpmn-draft_sop</outgoing>
+      <outgoing>read_bpmn-changed_gw</outgoing>
     </serviceTask>
+    <exclusiveGateway id="changed_gw" name="Модель изменилась?" gatewayDirection="Diverging">
+      <incoming>read_bpmn-changed_gw</incoming>
+      <outgoing>changed_gw-analyze_impact</outgoing>
+      <outgoing>changed_gw-draft_sop</outgoing>
+    </exclusiveGateway>
+    <exclusiveGateway id="analyze_impact-merge" gatewayDirection="Converging">
+      <incoming>changed_gw-analyze_impact</incoming>
+      <incoming>check_gw-analyze_impact</incoming>
+      <incoming>edit_model-analyze_impact</incoming>
+      <outgoing>analyze_impact-merge-analyze_impact</outgoing>
+    </exclusiveGateway>
+    <scriptTask id="analyze_impact" name="Проанализировать влияние">
+      <incoming>analyze_impact-merge-analyze_impact</incoming>
+      <outgoing>analyze_impact-draft_sop</outgoing>
+    </scriptTask>
     <exclusiveGateway id="draft_sop-merge" gatewayDirection="Converging">
-      <incoming>read_bpmn-draft_sop</incoming>
+      <incoming>analyze_impact-draft_sop</incoming>
+      <incoming>changed_gw-draft_sop</incoming>
       <incoming>answer_questions-draft_sop</incoming>
       <incoming>approve_gw-draft_sop</incoming>
       <outgoing>draft_sop-merge-draft_sop</outgoing>
@@ -74,6 +94,7 @@
     </scriptTask>
     <exclusiveGateway id="check_gw" name="Скрипт прошёл?" gatewayDirection="Diverging">
       <incoming>run_check-check_gw</incoming>
+      <outgoing>check_gw-analyze_impact</outgoing>
       <outgoing>check_gw-fix_mismatches</outgoing>
       <outgoing>check_gw-report_check_failure</outgoing>
       <outgoing>check_gw-check_meaning</outgoing>
@@ -116,6 +137,7 @@
     <exclusiveGateway id="approve_gw" name="Утверждено?" gatewayDirection="Diverging">
       <incoming>review_draft-approve_gw</incoming>
       <outgoing>approve_gw-set_approved</outgoing>
+      <outgoing>approve_gw-edit_model</outgoing>
       <outgoing>approve_gw-draft_sop</outgoing>
     </exclusiveGateway>
     <serviceTask id="set_approved" name="Отметить Approved">
@@ -125,6 +147,22 @@
     <endEvent id="sop_approved" name="SOP утверждён">
       <incoming>set_approved-sop_approved</incoming>
     </endEvent>
+    <subProcess id="edit_model" name="Поправить модель">
+      <incoming>approve_gw-edit_model</incoming>
+      <outgoing>edit_model-analyze_impact</outgoing>
+      <startEvent id="edit_started" name="Принято предложение">
+        <outgoing>edit_started-agree_edit</outgoing>
+      </startEvent>
+      <userTask id="agree_edit" name="Согласовать правку модели">
+        <incoming>edit_started-agree_edit</incoming>
+        <outgoing>agree_edit-edit_finished</outgoing>
+      </userTask>
+      <endEvent id="edit_finished" name="Правка завершена">
+        <incoming>agree_edit-edit_finished</incoming>
+      </endEvent>
+      <sequenceFlow id="edit_started-agree_edit" sourceRef="edit_started" targetRef="agree_edit" />
+      <sequenceFlow id="agree_edit-edit_finished" sourceRef="agree_edit" targetRef="edit_finished" />
+    </subProcess>
     <boundaryEvent id="bpmn_unavailable" name="Нет модели .json" attachedToRef="read_bpmn">
       <outgoing>bpmn_unavailable-report_missing</outgoing>
       <errorEventDefinition id="errorEventDefinition_bpmn_unavailable" />
@@ -137,47 +175,62 @@
       <incoming>report_missing-stopped</incoming>
     </endEvent>
     <sequenceFlow id="sop_requested-read_bpmn" sourceRef="sop_requested" targetRef="read_bpmn" />
-    <sequenceFlow id="read_bpmn-draft_sop" sourceRef="read_bpmn" targetRef="draft_sop-merge" />
-    <sequenceFlow id="draft_sop-gaps_gw" sourceRef="draft_sop" targetRef="gaps_gw" />
-    <sequenceFlow id="answer_questions-draft_sop" sourceRef="answer_questions" targetRef="draft_sop-merge" />
-    <sequenceFlow id="gaps_gw-answer_questions" name="Да" sourceRef="gaps_gw" targetRef="answer_questions">
+    <sequenceFlow id="read_bpmn-changed_gw" sourceRef="read_bpmn" targetRef="changed_gw" />
+    <sequenceFlow id="analyze_impact-draft_sop" sourceRef="analyze_impact" targetRef="draft_sop-merge" />
+    <sequenceFlow id="changed_gw-analyze_impact" name="Да" sourceRef="changed_gw" targetRef="analyze_impact-merge">
       <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
+    <sequenceFlow id="changed_gw-draft_sop" name="Нет" sourceRef="changed_gw" targetRef="draft_sop-merge">
+      <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="draft_sop-gaps_gw" sourceRef="draft_sop" targetRef="gaps_gw" />
+    <sequenceFlow id="answer_questions-draft_sop" sourceRef="answer_questions" targetRef="draft_sop-merge" />
     <sequenceFlow id="gaps_gw-run_check" name="Нет" sourceRef="gaps_gw" targetRef="run_check-merge">
       <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="run_check-check_gw" sourceRef="run_check" targetRef="check_gw" />
-    <sequenceFlow id="fix_mismatches-run_check" sourceRef="fix_mismatches" targetRef="run_check-merge" />
-    <sequenceFlow id="check_gw-fix_mismatches" name="Расхождения" sourceRef="check_gw" targetRef="fix_mismatches-merge">
-      <conditionExpression xsi:type="tFormalExpression">Расхождения</conditionExpression>
+    <sequenceFlow id="gaps_gw-answer_questions" name="Да" sourceRef="gaps_gw" targetRef="answer_questions">
+      <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="report_check_failure-check_stopped" sourceRef="report_check_failure" targetRef="check_stopped" />
+    <sequenceFlow id="run_check-check_gw" sourceRef="run_check" targetRef="check_gw" />
     <sequenceFlow id="check_gw-report_check_failure" name="Ошибка, нет пула или 3 исправления" sourceRef="check_gw" targetRef="report_check_failure-merge">
       <conditionExpression xsi:type="tFormalExpression">Ошибка, нет пула или 3 исправления</conditionExpression>
     </sequenceFlow>
+    <sequenceFlow id="fix_mismatches-run_check" sourceRef="fix_mismatches" targetRef="run_check-merge" />
     <sequenceFlow id="check_gw-check_meaning" name="Да" sourceRef="check_gw" targetRef="check_meaning">
       <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="check_meaning-meaning_gw" sourceRef="check_meaning" targetRef="meaning_gw" />
-    <sequenceFlow id="meaning_gw-fix_mismatches" name="Да" sourceRef="meaning_gw" targetRef="fix_mismatches-merge">
-      <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
+    <sequenceFlow id="report_check_failure-check_stopped" sourceRef="report_check_failure" targetRef="check_stopped" />
+    <sequenceFlow id="check_gw-analyze_impact" name="Модель изменилась" sourceRef="check_gw" targetRef="analyze_impact-merge">
+      <conditionExpression xsi:type="tFormalExpression">Модель изменилась</conditionExpression>
     </sequenceFlow>
+    <sequenceFlow id="check_gw-fix_mismatches" name="Расхождения" sourceRef="check_gw" targetRef="fix_mismatches-merge">
+      <conditionExpression xsi:type="tFormalExpression">Расхождения</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="check_meaning-meaning_gw" sourceRef="check_meaning" targetRef="meaning_gw" />
     <sequenceFlow id="meaning_gw-report_check_failure" name="Агент остановлен, строка к проверяющему или 3 исправления" sourceRef="meaning_gw" targetRef="report_check_failure-merge">
       <conditionExpression xsi:type="tFormalExpression">Агент остановлен, строка к проверяющему или 3 исправления</conditionExpression>
+    </sequenceFlow>
+    <sequenceFlow id="meaning_gw-review_draft" name="Нет" sourceRef="meaning_gw" targetRef="review_draft">
+      <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
     </sequenceFlow>
     <sequenceFlow id="review_draft-approve_gw" sourceRef="review_draft" targetRef="approve_gw" />
     <sequenceFlow id="set_approved-sop_approved" sourceRef="set_approved" targetRef="sop_approved" />
     <sequenceFlow id="approve_gw-set_approved" name="Да" sourceRef="approve_gw" targetRef="set_approved">
       <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
+    <sequenceFlow id="edit_model-analyze_impact" sourceRef="edit_model" targetRef="analyze_impact-merge" />
+    <sequenceFlow id="approve_gw-edit_model" name="Править модель" sourceRef="approve_gw" targetRef="edit_model">
+      <conditionExpression xsi:type="tFormalExpression">Править модель</conditionExpression>
+    </sequenceFlow>
     <sequenceFlow id="approve_gw-draft_sop" name="Нет" sourceRef="approve_gw" targetRef="draft_sop-merge">
       <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
     </sequenceFlow>
-    <sequenceFlow id="meaning_gw-review_draft" name="Нет" sourceRef="meaning_gw" targetRef="review_draft">
-      <conditionExpression xsi:type="tFormalExpression">Нет</conditionExpression>
+    <sequenceFlow id="meaning_gw-fix_mismatches" name="Да" sourceRef="meaning_gw" targetRef="fix_mismatches-merge">
+      <conditionExpression xsi:type="tFormalExpression">Да</conditionExpression>
     </sequenceFlow>
     <sequenceFlow id="report_missing-stopped" sourceRef="report_missing" targetRef="stopped" />
     <sequenceFlow id="bpmn_unavailable-report_missing" sourceRef="bpmn_unavailable" targetRef="report_missing" />
+    <sequenceFlow id="analyze_impact-merge-analyze_impact" sourceRef="analyze_impact-merge" targetRef="analyze_impact" />
     <sequenceFlow id="draft_sop-merge-draft_sop" sourceRef="draft_sop-merge" targetRef="draft_sop" />
     <sequenceFlow id="run_check-merge-run_check" sourceRef="run_check-merge" targetRef="run_check" />
     <sequenceFlow id="fix_mismatches-merge-fix_mismatches" sourceRef="fix_mismatches-merge" targetRef="fix_mismatches" />
@@ -186,272 +239,347 @@
   <bpmndi:BPMNDiagram id="BPMNDiagram_Collaboration_1">
     <bpmndi:BPMNPlane id="BPMNPlane_Collaboration_1" bpmnElement="Collaboration_1">
       <bpmndi:BPMNShape id="BPMNShape_sop_pool" bpmnElement="sop_pool" isHorizontal="true">
-        <dc:Bounds x="80" y="80" width="2818" height="1846" />
+        <dc:Bounds x="80" y="80" width="3318" height="1716" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_owner" bpmnElement="owner" isHorizontal="true">
-        <dc:Bounds x="110" y="80" width="2788" height="516" />
+        <dc:Bounds x="110" y="80" width="3288" height="516" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_claude" bpmnElement="claude" isHorizontal="true">
-        <dc:Bounds x="110" y="596" width="2788" height="690" />
+        <dc:Bounds x="110" y="596" width="3288" height="560" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_writer" bpmnElement="writer" isHorizontal="true">
-        <dc:Bounds x="110" y="1286" width="2788" height="400" />
+        <dc:Bounds x="110" y="1156" width="3288" height="400" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_validator" bpmnElement="validator" isHorizontal="true">
-        <dc:Bounds x="110" y="1686" width="2788" height="240" />
+        <dc:Bounds x="110" y="1556" width="3288" height="240" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_sop_requested" bpmnElement="sop_requested">
-        <dc:Bounds x="150" y="320" width="36" height="36" />
+        <dc:Bounds x="150" y="160" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="133" y="361" width="70" height="14" />
+          <dc:Bounds x="133" y="201" width="70" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_read_bpmn" bpmnElement="read_bpmn">
-        <dc:Bounds x="286" y="966" width="100" height="80" />
+        <dc:Bounds x="286" y="676" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_changed_gw" bpmnElement="changed_gw" isMarkerVisible="true">
+        <dc:Bounds x="822" y="691" width="50" height="50" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="807" y="658" width="81" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_analyze_impact-merge" bpmnElement="analyze_impact-merge" isMarkerVisible="true">
+        <dc:Bounds x="972" y="691" width="50" height="50" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_analyze_impact" bpmnElement="analyze_impact">
+        <dc:Bounds x="1122" y="676" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_draft_sop-merge" bpmnElement="draft_sop-merge" isMarkerVisible="true">
-        <dc:Bounds x="822" y="1381" width="50" height="50" />
+        <dc:Bounds x="1322" y="1411" width="50" height="50" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_draft_sop" bpmnElement="draft_sop">
-        <dc:Bounds x="972" y="1366" width="100" height="80" />
+        <dc:Bounds x="1472" y="1396" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_gaps_gw" bpmnElement="gaps_gw" isMarkerVisible="true">
-        <dc:Bounds x="1172" y="981" width="50" height="50" />
+        <dc:Bounds x="1672" y="691" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1107" y="992" width="60" height="28" />
+          <dc:Bounds x="1607" y="702" width="60" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_answer_questions" bpmnElement="answer_questions">
-        <dc:Bounds x="1322" y="436" width="100" height="80" />
+        <dc:Bounds x="1822" y="276" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_run_check-merge" bpmnElement="run_check-merge" isMarkerVisible="true">
-        <dc:Bounds x="1347" y="981" width="50" height="50" />
+        <dc:Bounds x="1847" y="691" width="50" height="50" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_run_check" bpmnElement="run_check">
-        <dc:Bounds x="1522" y="966" width="100" height="80" />
+        <dc:Bounds x="2022" y="676" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_check_gw" bpmnElement="check_gw" isMarkerVisible="true">
-        <dc:Bounds x="1722" y="981" width="50" height="50" />
+        <dc:Bounds x="2222" y="691" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1721" y="948" width="53" height="28" />
+          <dc:Bounds x="2221" y="658" width="53" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_fix_mismatches-merge" bpmnElement="fix_mismatches-merge" isMarkerVisible="true">
-        <dc:Bounds x="2247" y="1541" width="50" height="50" />
+        <dc:Bounds x="2747" y="1251" width="50" height="50" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_fix_mismatches" bpmnElement="fix_mismatches">
-        <dc:Bounds x="2422" y="1526" width="100" height="80" />
+        <dc:Bounds x="2922" y="1236" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_report_check_failure-merge" bpmnElement="report_check_failure-merge" isMarkerVisible="true">
-        <dc:Bounds x="2247" y="981" width="50" height="50" />
+        <dc:Bounds x="2747" y="691" width="50" height="50" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_report_check_failure" bpmnElement="report_check_failure">
-        <dc:Bounds x="2422" y="966" width="100" height="80" />
+        <dc:Bounds x="2922" y="676" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_check_stopped" bpmnElement="check_stopped">
-        <dc:Bounds x="2654" y="988" width="36" height="36" />
+        <dc:Bounds x="3154" y="698" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2632" y="1069" width="81" height="28" />
+          <dc:Bounds x="3112" y="739" width="81" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_check_meaning" bpmnElement="check_meaning">
-        <dc:Bounds x="1872" y="1766" width="100" height="80" />
+        <dc:Bounds x="2372" y="1636" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_meaning_gw" bpmnElement="meaning_gw" isMarkerVisible="true">
-        <dc:Bounds x="2072" y="836" width="50" height="50" />
+        <dc:Bounds x="2572" y="851" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2115" y="891" width="85" height="42" />
+          <dc:Bounds x="2482" y="855" width="85" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_review_draft" bpmnElement="review_draft">
-        <dc:Bounds x="2222" y="160" width="100" height="80" />
+        <dc:Bounds x="2722" y="436" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_approve_gw" bpmnElement="approve_gw" isMarkerVisible="true">
-        <dc:Bounds x="2447" y="175" width="50" height="50" />
+        <dc:Bounds x="2947" y="451" width="50" height="50" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2432" y="230" width="81" height="14" />
+          <dc:Bounds x="2932" y="506" width="81" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_set_approved" bpmnElement="set_approved">
-        <dc:Bounds x="2622" y="676" width="100" height="80" />
+        <dc:Bounds x="3122" y="996" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_sop_approved" bpmnElement="sop_approved">
-        <dc:Bounds x="2822" y="698" width="36" height="36" />
+        <dc:Bounds x="3322" y="1018" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2807" y="739" width="67" height="28" />
+          <dc:Bounds x="3307" y="1059" width="67" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_model" bpmnElement="edit_model">
+        <dc:Bounds x="3122" y="836" width="100" height="80" />
+      </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_report_missing" bpmnElement="report_missing">
-        <dc:Bounds x="486" y="1126" width="100" height="80" />
+        <dc:Bounds x="486" y="836" width="100" height="80" />
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_stopped" bpmnElement="stopped">
-        <dc:Bounds x="686" y="1148" width="36" height="36" />
+        <dc:Bounds x="686" y="858" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="664" y="1189" width="81" height="14" />
+          <dc:Bounds x="664" y="899" width="81" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_bpmn_unavailable" bpmnElement="bpmn_unavailable">
-        <dc:Bounds x="318" y="1028" width="36" height="36" />
+        <dc:Bounds x="318" y="738" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="341" y="1069" width="71" height="28" />
+          <dc:Bounds x="341" y="779" width="71" height="28" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNEdge id="BPMNEdge_sop_requested-read_bpmn" bpmnElement="sop_requested-read_bpmn">
-        <di:waypoint x="186" y="338" />
-        <di:waypoint x="336" y="338" />
-        <di:waypoint x="336" y="966" />
+        <di:waypoint x="186" y="178" />
+        <di:waypoint x="336" y="178" />
+        <di:waypoint x="336" y="676" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_read_bpmn-draft_sop" bpmnElement="read_bpmn-draft_sop">
-        <di:waypoint x="386" y="1006" />
-        <di:waypoint x="847" y="1006" />
-        <di:waypoint x="847" y="1381" />
+      <bpmndi:BPMNEdge id="BPMNEdge_read_bpmn-changed_gw" bpmnElement="read_bpmn-changed_gw">
+        <di:waypoint x="386" y="716" />
+        <di:waypoint x="822" y="716" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_analyze_impact-draft_sop" bpmnElement="analyze_impact-draft_sop">
+        <di:waypoint x="1222" y="716" />
+        <di:waypoint x="1347" y="716" />
+        <di:waypoint x="1347" y="1411" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_changed_gw-analyze_impact" bpmnElement="changed_gw-analyze_impact">
+        <di:waypoint x="872" y="716" />
+        <di:waypoint x="972" y="716" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="913" y="694" width="18" height="14" />
+        </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_draft_sop-gaps_gw" bpmnElement="draft_sop-gaps_gw">
-        <di:waypoint x="1072" y="1406" />
-        <di:waypoint x="1197" y="1406" />
-        <di:waypoint x="1197" y="1031" />
+        <di:waypoint x="1572" y="1436" />
+        <di:waypoint x="1697" y="1436" />
+        <di:waypoint x="1697" y="741" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_gaps_gw-run_check" bpmnElement="gaps_gw-run_check">
-        <di:waypoint x="1222" y="1006" />
-        <di:waypoint x="1347" y="1006" />
+        <di:waypoint x="1722" y="716" />
+        <di:waypoint x="1847" y="716" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1272" y="984" width="25" height="14" />
+          <dc:Bounds x="1772" y="694" width="25" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_run_check-check_gw" bpmnElement="run_check-check_gw">
-        <di:waypoint x="1622" y="1006" />
-        <di:waypoint x="1722" y="1006" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_report_check_failure-check_stopped" bpmnElement="report_check_failure-check_stopped">
-        <di:waypoint x="2522" y="1006" />
-        <di:waypoint x="2654" y="1006" />
+        <di:waypoint x="2122" y="716" />
+        <di:waypoint x="2222" y="716" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_check_gw-report_check_failure" bpmnElement="check_gw-report_check_failure">
-        <di:waypoint x="1772" y="1006" />
-        <di:waypoint x="2247" y="1006" />
+        <di:waypoint x="2272" y="716" />
+        <di:waypoint x="2747" y="716" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1969" y="1011" width="81" height="42" />
+          <dc:Bounds x="2394" y="669" width="81" height="42" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_report_check_failure-check_stopped" bpmnElement="report_check_failure-check_stopped">
+        <di:waypoint x="3022" y="716" />
+        <di:waypoint x="3154" y="716" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_analyze_impact-merge-analyze_impact" bpmnElement="analyze_impact-merge-analyze_impact">
+        <di:waypoint x="1022" y="716" />
+        <di:waypoint x="1122" y="716" />
+      </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_draft_sop-merge-draft_sop" bpmnElement="draft_sop-merge-draft_sop">
-        <di:waypoint x="872" y="1406" />
-        <di:waypoint x="972" y="1406" />
+        <di:waypoint x="1372" y="1436" />
+        <di:waypoint x="1472" y="1436" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_run_check-merge-run_check" bpmnElement="run_check-merge-run_check">
-        <di:waypoint x="1397" y="1006" />
-        <di:waypoint x="1522" y="1006" />
+        <di:waypoint x="1897" y="716" />
+        <di:waypoint x="2022" y="716" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_report_check_failure-merge-report_check_failure" bpmnElement="report_check_failure-merge-report_check_failure">
-        <di:waypoint x="2297" y="1006" />
-        <di:waypoint x="2422" y="1006" />
+        <di:waypoint x="2797" y="716" />
+        <di:waypoint x="2922" y="716" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_fix_mismatches-run_check" bpmnElement="fix_mismatches-run_check">
-        <di:waypoint x="2472" y="1606" />
-        <di:waypoint x="2472" y="1626" />
-        <di:waypoint x="1372" y="1626" />
-        <di:waypoint x="1372" y="1031" />
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-fix_mismatches" bpmnElement="meaning_gw-fix_mismatches">
-        <di:waypoint x="2122" y="861" />
-        <di:waypoint x="2142" y="861" />
-        <di:waypoint x="2142" y="886" />
-        <di:waypoint x="2710" y="886" />
-        <di:waypoint x="2710" y="1051" />
-        <di:waypoint x="2272" y="1051" />
-        <di:waypoint x="2272" y="1541" />
+      <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-report_check_failure" bpmnElement="meaning_gw-report_check_failure">
+        <di:waypoint x="2597" y="851" />
+        <di:waypoint x="2597" y="716" />
+        <di:waypoint x="2747" y="716" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2417" y="864" width="18" height="14" />
+          <dc:Bounds x="2602" y="742" width="88" height="84" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_set_approved-sop_approved" bpmnElement="set_approved-sop_approved">
-        <di:waypoint x="2722" y="716" />
-        <di:waypoint x="2822" y="716" />
+        <di:waypoint x="3222" y="1036" />
+        <di:waypoint x="3322" y="1036" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_approve_gw-set_approved" bpmnElement="approve_gw-set_approved">
-        <di:waypoint x="2497" y="200" />
-        <di:waypoint x="2672" y="200" />
-        <di:waypoint x="2672" y="676" />
+        <di:waypoint x="2997" y="476" />
+        <di:waypoint x="3017" y="476" />
+        <di:waypoint x="3017" y="501" />
+        <di:waypoint x="3242" y="501" />
+        <di:waypoint x="3242" y="976" />
+        <di:waypoint x="3202" y="976" />
+        <di:waypoint x="3202" y="996" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2576" y="178" width="18" height="14" />
+          <dc:Bounds x="3248" y="919" width="18" height="14" />
         </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_fix_mismatches-merge-fix_mismatches" bpmnElement="fix_mismatches-merge-fix_mismatches">
-        <di:waypoint x="2297" y="1566" />
-        <di:waypoint x="2422" y="1566" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_gaps_gw-answer_questions" bpmnElement="gaps_gw-answer_questions">
-        <di:waypoint x="1197" y="981" />
-        <di:waypoint x="1197" y="476" />
-        <di:waypoint x="1322" y="476" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1203" y="722" width="18" height="14" />
-        </bpmndi:BPMNLabel>
-      </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_check_gw-fix_mismatches" bpmnElement="check_gw-fix_mismatches">
-        <di:waypoint x="1747" y="1031" />
-        <di:waypoint x="1747" y="1566" />
-        <di:waypoint x="2247" y="1566" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1957" y="1544" width="81" height="14" />
+        <di:waypoint x="1697" y="691" /><di:waypoint x="1697" y="654" /><di:waypoint x="1872" y="654" /><di:waypoint x="1872" y="356" /><bpmndi:BPMNLabel>
+          <dc:Bounds x="1775.5" y="636" width="18" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_check_gw-check_meaning" bpmnElement="check_gw-check_meaning">
-        <di:waypoint x="1747" y="1031" />
-        <di:waypoint x="1747" y="1806" />
-        <di:waypoint x="1872" y="1806" />
+        <di:waypoint x="2247" y="741" />
+        <di:waypoint x="2247" y="1676" />
+        <di:waypoint x="2372" y="1676" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1753" y="1699" width="18" height="14" />
+          <dc:Bounds x="2253" y="1469" width="18" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-report_check_failure" bpmnElement="meaning_gw-report_check_failure">
-        <di:waypoint x="2097" y="836" /><di:waypoint x="2097" y="818" /><di:waypoint x="2050" y="818" /><di:waypoint x="2050" y="1006" /><di:waypoint x="2247" y="1006" /><bpmndi:BPMNLabel>
-          <dc:Bounds x="2029.5" y="730" width="88" height="84" />
+      <bpmndi:BPMNEdge id="BPMNEdge_check_gw-fix_mismatches" bpmnElement="check_gw-fix_mismatches">
+        <di:waypoint x="2247" y="741" />
+        <di:waypoint x="2247" y="1276" />
+        <di:waypoint x="2747" y="1276" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2382" y="1254" width="81" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-review_draft" bpmnElement="meaning_gw-review_draft">
-        <di:waypoint x="2097" y="836" />
-        <di:waypoint x="2097" y="200" />
-        <di:waypoint x="2222" y="200" />
+        <di:waypoint x="2622" y="876" />
+        <di:waypoint x="2642" y="876" />
+        <di:waypoint x="2642" y="851" />
+        <di:waypoint x="2817" y="851" />
+        <di:waypoint x="2817" y="831" />
+        <di:waypoint x="3210" y="831" />
+        <di:waypoint x="3210" y="671" />
+        <di:waypoint x="2702" y="671" />
+        <di:waypoint x="2702" y="496" />
+        <di:waypoint x="2722" y="496" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="2102" y="511" width="25" height="14" />
+          <dc:Bounds x="3001" y="809" width="25" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_approve_gw-edit_model" bpmnElement="approve_gw-edit_model">
+        <di:waypoint x="2997" y="476" />
+        <di:waypoint x="3017" y="476" />
+        <di:waypoint x="3017" y="501" />
+        <di:waypoint x="3242" y="501" />
+        <di:waypoint x="3242" y="876" />
+        <di:waypoint x="3222" y="876" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="3103" y="468" width="53" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_meaning_gw-fix_mismatches" bpmnElement="meaning_gw-fix_mismatches">
+        <di:waypoint x="2597" y="901" />
+        <di:waypoint x="2597" y="1276" />
+        <di:waypoint x="2747" y="1276" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="2603" y="1082" width="18" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_changed_gw-draft_sop" bpmnElement="changed_gw-draft_sop">
+        <di:waypoint x="847" y="741" />
+        <di:waypoint x="847" y="1436" />
+        <di:waypoint x="1322" y="1436" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="852" y="1082" width="25" height="14" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_check_meaning-meaning_gw" bpmnElement="check_meaning-meaning_gw">
-        <di:waypoint x="1972" y="1806" />
-        <di:waypoint x="2742" y="1806" />
-        <di:waypoint x="2742" y="961" />
-        <di:waypoint x="2052" y="961" />
-        <di:waypoint x="2052" y="886" />
-        <di:waypoint x="2052" y="861" />
-        <di:waypoint x="2072" y="861" />
-      </bpmndi:BPMNEdge>
+        <di:waypoint x="2422" y="1636" /><di:waypoint x="2422" y="876" /><di:waypoint x="2572" y="876" /></bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_review_draft-approve_gw" bpmnElement="review_draft-approve_gw">
-        <di:waypoint x="2322" y="200" />
-        <di:waypoint x="2447" y="200" />
+        <di:waypoint x="2822" y="476" />
+        <di:waypoint x="2947" y="476" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_report_missing-stopped" bpmnElement="report_missing-stopped">
-        <di:waypoint x="586" y="1166" />
-        <di:waypoint x="686" y="1166" />
+        <di:waypoint x="586" y="876" />
+        <di:waypoint x="686" y="876" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_fix_mismatches-merge-fix_mismatches" bpmnElement="fix_mismatches-merge-fix_mismatches">
+        <di:waypoint x="2797" y="1276" />
+        <di:waypoint x="2922" y="1276" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_bpmn_unavailable-report_missing" bpmnElement="bpmn_unavailable-report_missing">
-        <di:waypoint x="336" y="1064" />
-        <di:waypoint x="336" y="1166" />
-        <di:waypoint x="486" y="1166" />
+        <di:waypoint x="336" y="774" />
+        <di:waypoint x="336" y="876" />
+        <di:waypoint x="486" y="876" />
       </bpmndi:BPMNEdge>
       <bpmndi:BPMNEdge id="BPMNEdge_answer_questions-draft_sop" bpmnElement="answer_questions-draft_sop">
-        <di:waypoint x="1372" y="436" />
-        <di:waypoint x="1372" y="416" />
-        <di:waypoint x="847" y="416" />
-        <di:waypoint x="847" y="1381" />
+        <di:waypoint x="1872" y="356" /><di:waypoint x="1872" y="654" /><di:waypoint x="1347" y="654" /><di:waypoint x="1347" y="1411" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_fix_mismatches-run_check" bpmnElement="fix_mismatches-run_check">
+        <di:waypoint x="2972" y="1316" />
+        <di:waypoint x="2972" y="1336" />
+        <di:waypoint x="1872" y="1336" />
+        <di:waypoint x="1872" y="741" />
       </bpmndi:BPMNEdge>
-      <bpmndi:BPMNEdge id="BPMNEdge_approve_gw-draft_sop" bpmnElement="approve_gw-draft_sop">
-        <di:waypoint x="2472" y="175" />
-        <di:waypoint x="2472" y="140" />
-        <di:waypoint x="847" y="140" />
-        <di:waypoint x="847" y="1381" />
-        <bpmndi:BPMNLabel>
-          <dc:Bounds x="1647" y="118" width="25" height="14" />
+      <bpmndi:BPMNEdge id="BPMNEdge_check_gw-analyze_impact" bpmnElement="check_gw-analyze_impact">
+        <di:waypoint x="2272" y="716" /><di:waypoint x="2290" y="716" /><di:waypoint x="2290" y="654" /><di:waypoint x="997" y="654" /><di:waypoint x="997" y="691" /><bpmndi:BPMNLabel>
+          <dc:Bounds x="2296" y="671" width="74" height="28" />
         </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_model-analyze_impact" bpmnElement="edit_model-analyze_impact">
+        <di:waypoint x="3222" y="876" /><di:waypoint x="3240" y="876" /><di:waypoint x="3240" y="654" /><di:waypoint x="997" y="654" /><di:waypoint x="997" y="691" /></bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_approve_gw-draft_sop" bpmnElement="approve_gw-draft_sop">
+        <di:waypoint x="2972" y="451" /><di:waypoint x="2972" y="254" /><di:waypoint x="1347" y="254" /><di:waypoint x="1347" y="1411" /><bpmndi:BPMNLabel>
+          <dc:Bounds x="2978" y="345.5" width="25" height="14" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNEdge>
+    </bpmndi:BPMNPlane>
+  </bpmndi:BPMNDiagram>
+  <bpmndi:BPMNDiagram id="BPMNDiagram_edit_model">
+    <bpmndi:BPMNPlane id="BPMNPlane_edit_model" bpmnElement="edit_model">
+      <bpmndi:BPMNShape id="BPMNShape_edit_started" bpmnElement="edit_started">
+        <dc:Bounds x="80" y="102" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="58" y="143" width="81" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_agree_edit" bpmnElement="agree_edit">
+        <dc:Bounds x="216" y="80" width="100" height="80" />
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNShape id="BPMNShape_edit_finished" bpmnElement="edit_finished">
+        <dc:Bounds x="416" y="102" width="36" height="36" />
+        <bpmndi:BPMNLabel>
+          <dc:Bounds x="401" y="143" width="67" height="28" />
+        </bpmndi:BPMNLabel>
+      </bpmndi:BPMNShape>
+      <bpmndi:BPMNEdge id="BPMNEdge_edit_started-agree_edit" bpmnElement="edit_started-agree_edit">
+        <di:waypoint x="116" y="120" />
+        <di:waypoint x="216" y="120" />
+      </bpmndi:BPMNEdge>
+      <bpmndi:BPMNEdge id="BPMNEdge_agree_edit-edit_finished" bpmnElement="agree_edit-edit_finished">
+        <di:waypoint x="316" y="120" />
+        <di:waypoint x="416" y="120" />
       </bpmndi:BPMNEdge>
     </bpmndi:BPMNPlane>
   </bpmndi:BPMNDiagram>

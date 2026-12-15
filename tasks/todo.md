@@ -133,13 +133,15 @@
 **Description:** Основная сессия перерисовывает `docs/bpmn/sop/sop-preparation` из `docs/bpmn/sop-sync/sop-preparation.json` и рисует `docs/bpmn/sop/model-edit` из `docs/bpmn/sop-sync/model-edit.json` через `bpmn_render`.
 
 **Acceptance criteria:**
-- [ ] `.json` в `docs/bpmn/sop/` совпадают по содержимому с `docs/bpmn/sop-sync/`, `.bpmn` и `.json` закоммичены, `.html` нет в git.
-- [ ] `bpmn_render` без предупреждений.
+- [x] `.json` в `docs/bpmn/sop/` совпадают по содержимому с `docs/bpmn/sop-sync/`, `.bpmn` и `.json` закоммичены, `.html` нет в git.
+- [x] `bpmn_render` без предупреждений.
 
 **Verification:**
-- [ ] Ручная проверка: сравнение файлов
+- [x] Ручная проверка: сравнение файлов
 
 **Dependencies:** нет (после одобрения спецификации)
+
+Сделано копированием `.bpmn` и `.json`, которые сервер `bpmn` записал в `docs/bpmn/sop-sync/` при отрисовке to-be моделей (без предупреждений). `.html` в `docs/bpmn/` игнорируется git.
 
 **Files likely touched:** `docs/bpmn/sop/sop-preparation.bpmn`, `docs/bpmn/sop/sop-preparation.json`, `docs/bpmn/sop/model-edit.bpmn`, `docs/bpmn/sop/model-edit.json`
 
