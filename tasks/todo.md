@@ -89,7 +89,7 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 
 **Verification:**
 - [x] `claude plugin validate .` показывает `sdd:SOP`
-- [ ] Сквозной прогон (чекпойнт ниже)
+- [x] Сквозной прогон (чекпойнт ниже)
 
 **Dependencies:** Task 2, Task 3
 
