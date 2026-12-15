@@ -4,7 +4,7 @@ Spec: `spec/SPEC-process-spec.md` · Plan: `tasks/plan.md`
 
 Общая команда тестов: `node --test skills/SOP/scripts/`
 Проверка плагина: `claude plugin validate .`
-Каждая задача готова, когда выполнены её критерии и разделы Correctness и Quality из `skills/SDD/references/definition-of-done.md`. Тексты пишутся без длинного и среднего тире, только с дефисом «-». Прежние 51 тест `sop-check.test.mjs` не правятся ни в одной задаче.
+Каждая задача готова, когда выполнены её критерии и разделы Correctness и Quality из `skills/SDD/references/definition-of-done.md`. Тексты пишутся без длинного и среднего тире, только с дефисом «-». Прежние 42 теста `sop-check.test.mjs` не правятся ни в одной задаче.
 
 ## Phase 1: Снимок и формат
 
@@ -18,7 +18,7 @@ Spec: `spec/SPEC-process-spec.md` · Plan: `tasks/plan.md`
 - [ ] Снимок эталона `refund_process.json` содержит все элементы пула `shop`, включая пути граничных событий и их `next`. Два вызова дают одинаковый `JSON.stringify`.
 
 **Verification:**
-- [ ] `node --test skills/SOP/scripts/` зелёный, 51 прежний тест без правок
+- [ ] `node --test skills/SOP/scripts/` зелёный, 42 прежних теста без правок
 
 **Dependencies:** нет
 
@@ -72,7 +72,7 @@ Spec: `spec/SPEC-process-spec.md` · Plan: `tasks/plan.md`
 **Estimated scope:** M
 
 ## Checkpoint: Снимок и формат
-- [ ] `node --test skills/SOP/scripts/` зелёный, 51 прежний тест без правок
+- [ ] `node --test skills/SOP/scripts/` зелёный, 42 прежних теста без правок
 - [ ] Человек посмотрел `process-spec.md` и эталон и одобрил формат снимка
 
 ## Phase 2: Проверка
@@ -82,7 +82,7 @@ Spec: `spec/SPEC-process-spec.md` · Plan: `tasks/plan.md`
 **Description:** `checkFile` ищет `process.json` рядом с SOP (путь выводится из пути SOP). Нет файла - код прежний и одно предупреждение. Есть - проверки по спецификации: файл обычный, до 5 МБ, JSON, `format` известен (иначе код 2); `process_id`, `bpmn`, `bpmn_sha256` совпадают с front matter (иначе код 1 «process.json отстаёт от SOP: <ключ>»); при совпадении хэша модели с SOP снимок равен `buildSnapshot` текущей модели (иначе код 1 с id расходящихся элементов или именем части). `dataObject` и `dataStore` становятся известными типами `collectModel`.
 
 **Acceptance criteria:**
-- [ ] Эталон: код 0, stdout `OK`, stderr пуст. SOP без `process.json`: код 0 и ровно одно предупреждение. 51 прежний тест без правок (критерий 5).
+- [ ] Эталон: код 0, stdout `OK`, stderr пуст. SOP без `process.json`: код 0 и ровно одно предупреждение. 42 прежних теста без правок (критерий 5).
 - [ ] Чужой `process_id`, отставший `bpmn_sha256`, изменённый элемент снимка: код 1, в выводе ключ или id. Каталог вместо файла, файл больше 5 МБ, не JSON, неизвестный `format`: код 2 без стека (критерий 4).
 - [ ] Модель с `dataObject` и `dataStore` проверяется без предупреждения о неизвестном типе. Метка-строка, вписанная в значения `process.json`, не появляется ни в stdout, ни в stderr.
 
