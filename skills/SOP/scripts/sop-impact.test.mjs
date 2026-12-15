@@ -693,3 +693,110 @@ test('CLI: an unexpected exception is code 2 without a stack', () => {
   const { sopPath } = exampleCopy({ model });
   assertRefused(runCli(sopPath), /refund_process\.md: SOP, process\.json или модель не читаются \(TypeError\)/);
 });
+
+test('CLI: level 1 in process.json drops the sections a level 1 SOP has no place for', () => {
+  const companion = JSON.parse(exampleCompanion);
+  companion.level = 1;
+  const model = editedModel((model) => { node(model, 'review_request').label = 'Check request'; });
+  const { sopPath } = exampleCopy({ model, companion: JSON.stringify(companion) });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.equal(run.stdout.split('\n')[0], 'изменён | review_request | label | раздел 8');
+});
+
+test('CLI: without level or with a level other than 1 and 2 every section is printed', () => {
+  for (const level of [undefined, '1', 3]) {
+    const companion = JSON.parse(exampleCompanion);
+    if (level === undefined) delete companion.level;
+    else companion.level = level;
+    const model = editedModel((model) => { node(model, 'review_request').label = 'Check request'; });
+    const { sopPath } = exampleCopy({ model, companion: JSON.stringify(companion) });
+    const run = runCli(sopPath);
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(run.stdout.split('\n')[0], 'изменён | review_request | label | разделы 8, 12');
+  }
+});
+
+// The example with a marker in every label and branch condition of the model, in the stored snapshot and in
+// value, source, text, closes and answer of process.json; Q1 is answered and F6, a fact of the owner, comes from it.
+const LEAK = 'LEAK7f3a';
+function markedExample() {
+  const model = JSON.parse(exampleModel);
+  let count = 0;
+  const mark = (value) => {
+    if (Array.isArray(value)) value.forEach(mark);
+    if (value === null || typeof value !== 'object') return;
+    for (const key of ['label', 'condition']) if (typeof value[key] === 'string') value[key] = `${LEAK} ${key} ${count += 1}`;
+    Object.values(value).forEach(mark);
+  };
+  mark(model);
+  const companion = JSON.parse(exampleCompanion);
+  companion.snapshot = buildSnapshot(model, 'refund_process');
+  for (const fact of companion.facts) Object.assign(fact, { value: `${LEAK} value`, source: `${LEAK} source` });
+  for (const question of companion.questions) Object.assign(question, { text: `${LEAK} text`, closes: `${LEAK} closes` });
+  Object.assign(companion.questions[0], { status: 'answered', answer: `${LEAK} answer`, date: '2026-12-01' });
+  companion.facts.push({ id: 'F6', about: 'review_request', kind: 'rule', value: `${LEAK} value`, status: 'владелец',
+    source: 'Q1' });
+  return { model, companion };
+}
+
+// Runs of the marked example on every exit code: equal model, changed model, missing snapshot, broken model.
+function markedRuns() {
+  const { model, companion } = markedExample();
+  const equal = exampleCopy({ model: JSON.stringify(model), companion: JSON.stringify(companion) });
+  const changedModel = structuredClone(model);
+  node(changedModel, 'review_request').label = `${LEAK} new label`;
+  node(changedModel, 'shop').lanes[1].label = `${LEAK} new lane label`;
+  node(changedModel, 'review_sla').path.splice(0, 1);
+  node(changedModel, 'shop').process.splice(2, 0, { type: 'exclusiveGateway', id: 'amount_gw', label: `${LEAK} gw`,
+    lane_id: 'support', branches: [{ condition: `${LEAK} yes`, path: [] }, { condition: `${LEAK} no`, path: [] }] });
+  const changed = exampleCopy({ model: JSON.stringify(changedModel), companion: JSON.stringify(companion) });
+  const noSnapshot = { ...companion, snapshot: undefined };
+  const refused = exampleCopy({ model: JSON.stringify(model), companion: JSON.stringify(noSnapshot) });
+  const broken = exampleCopy({ model: `{"process": [${LEAK}`, companion: JSON.stringify(companion) });
+  return [
+    { code: 0, args: [equal.sopPath] },
+    { code: 1, args: [changed.sopPath] },
+    { code: 2, args: [refused.sopPath] },
+    { code: 2, args: [broken.sopPath] },
+    { code: 2, args: [broken.sopPath, '--model', join(broken.dir, 'refund_process.json')] },
+  ];
+}
+
+test('CLI: no label, condition, value, source, text, closes or answer reaches stdout or stderr on any code', () => {
+  for (const { code, args } of markedRuns()) {
+    const run = runCli(...args);
+    assert.equal(run.status, code, run.stdout + run.stderr);
+    assert.ok(!run.stdout.includes(LEAK) && !run.stderr.includes(LEAK), run.stdout + run.stderr);
+  }
+});
+
+test('CLI: the changed marked example gives the report of the spec form, F6 to be agreed', () => {
+  const [, changed] = markedRuns();
+  const run = runCli(...changed.args);
+  assert.equal(run.stdout, [
+    'изменён | review_request | label | разделы 8, 12',
+    'изменён | escalated | previous | раздел 8',
+    'добавлен | amount_gw | exclusiveGateway | разделы 8, 9',
+    'изменён | approved_gw | previous | раздел 8',
+    'удалён | escalate | sendTask | разделы 8, 12',
+    'изменён | lanes:billing | label | раздел 5',
+    'пересмотреть | F2 | проверить | about billing (изменён)',
+    'пересмотреть | F3 | проверить | about review_request (изменён)',
+    'согласовать | F6 | владелец | about review_request (изменён)',
+    'пересмотреть | Q4 | open | about escalate (удалён)',
+    'пересмотреть | Q5 | open | about approved_gw (изменён)',
+    'пересмотреть | Q11 | open | about review_request (изменён)',
+    '',
+  ].join('\n'));
+});
+
+test('CLI: two runs on the same input give the same stdout and stderr byte for byte', () => {
+  for (const { args } of markedRuns()) {
+    const first = runCli(...args);
+    const second = runCli(...args);
+    assert.equal(second.status, first.status);
+    assert.equal(second.stdout, first.stdout);
+    assert.equal(second.stderr, first.stderr);
+  }
+});
