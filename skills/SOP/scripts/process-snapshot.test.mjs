@@ -186,3 +186,123 @@ test('snapshot of the example keeps message flows of all pools that touch shop o
   const { message_flows } = buildSnapshot(JSON.parse(exampleModel), 'refund_process');
   assert.deepEqual(message_flows.map((flow) => flow.id), ['request_msg', 'refund_msg', 'reject_msg']);
 });
+
+test('snapshot of the example is deterministic and does not depend on the key order of the model', () => {
+  const reverseKeys = (value) => Array.isArray(value) ? value.map(reverseKeys)
+    : value && typeof value === 'object'
+      ? Object.fromEntries(Object.keys(value).reverse().map((key) => [key, reverseKeys(value[key])]))
+      : value;
+  const first = JSON.stringify(buildSnapshot(JSON.parse(exampleModel), 'refund_process'));
+  assert.equal(JSON.stringify(buildSnapshot(JSON.parse(exampleModel), 'refund_process')), first);
+  assert.equal(JSON.stringify(buildSnapshot(reverseKeys(JSON.parse(exampleModel)), 'refund_process')), first);
+});
+
+// Seven kinds of model change (section 7 of the requirements). Each test edits a copy of the example and
+// compares the two snapshots by element id: added, removed, changed fields per element, changed other parts.
+function snapshotDiff(before, after) {
+  const was = new Map(before.elements.map((element) => [element.id, element]));
+  const now = new Map(after.elements.map((element) => [element.id, element]));
+  const changed = {};
+  for (const [id, element] of was) {
+    if (!now.has(id)) continue;
+    const other = now.get(id);
+    const keys = [...new Set([...Object.keys(element), ...Object.keys(other)])]
+      .filter((key) => JSON.stringify(element[key]) !== JSON.stringify(other[key]));
+    if (keys.length) changed[id] = keys;
+  }
+  return {
+    added: [...now.keys()].filter((id) => !was.has(id)),
+    removed: [...was.keys()].filter((id) => !now.has(id)),
+    changed,
+    parts: ['pool', 'lanes', 'participants', 'message_flows']
+      .filter((part) => JSON.stringify(before[part]) !== JSON.stringify(after[part])),
+  };
+}
+
+// Finds the node with this id anywhere in the model: returns the array holding it and its index.
+function locate(model, id) {
+  const search = (value) => {
+    if (Array.isArray(value)) {
+      const index = value.findIndex((item) => item?.id === id);
+      if (index >= 0) return { array: value, index, node: value[index] };
+    }
+    for (const child of Object.values(value ?? {})) {
+      const found = child && typeof child === 'object' ? search(child) : null;
+      if (found) return found;
+    }
+    return null;
+  };
+  const found = search(model);
+  assert.ok(found, `fixture no longer contains ${id}`);
+  return found;
+}
+
+function diffAfter(edit) {
+  const model = JSON.parse(exampleModel);
+  edit(model);
+  return snapshotDiff(buildSnapshot(JSON.parse(exampleModel), 'refund_process'), buildSnapshot(model, 'refund_process'));
+}
+
+test('change 1, task renamed: only label of that task differs', () => {
+  const diff = diffAfter((model) => { locate(model, 'review_request').node.label = 'Check request'; });
+  assert.deepEqual(diff, { added: [], removed: [], changed: { review_request: ['label'] }, parts: [] });
+});
+
+test('change 2, task moved to another performer: only lane of that task differs', () => {
+  const diff = diffAfter((model) => { locate(model, 'review_request').node.lane_id = 'billing'; });
+  assert.deepEqual(diff, { added: [], removed: [], changed: { review_request: ['lane'] }, parts: [] });
+});
+
+test('change 3, new gateway: a new element with branches; the node after it gets a new previous', () => {
+  const model = JSON.parse(exampleModel);
+  const { array, index } = locate(model, 'notify_rejected');
+  array.splice(index + 1, 0, { type: 'exclusiveGateway', id: 'channel_gw', label: 'Channel?', lane_id: 'support',
+    branches: [
+      { condition: 'Email', path: [{ type: 'sendTask', id: 'send_email', label: 'Send email', lane_id: 'support' }] },
+      { condition: 'Phone', path: [{ type: 'userTask', id: 'call_customer', label: 'Call', lane_id: 'support' }] },
+    ] });
+  const after = buildSnapshot(model, 'refund_process');
+  assert.deepEqual(snapshotDiff(buildSnapshot(JSON.parse(exampleModel), 'refund_process'), after), {
+    added: ['channel_gw', 'send_email', 'call_customer'], removed: [], changed: { rejected: ['previous'] }, parts: [],
+  });
+  assert.equal(JSON.stringify(after.elements.find((element) => element.id === 'channel_gw').branches),
+    '[{"condition":"Email","first":"send_email"},{"condition":"Phone","first":"call_customer"}]');
+});
+
+test('change 4, order of steps: only previous of the swapped elements differs', () => {
+  const diff = diffAfter((model) => {
+    const { array, index } = locate(model, 'notify_refunded');
+    array.splice(index, 2, array[index + 1], array[index]);
+  });
+  assert.deepEqual(diff, {
+    added: [], removed: [], changed: { notify_refunded: ['previous'], refunded: ['previous'] }, parts: [],
+  });
+});
+
+test('change 5, new error event: a new boundary element with errorEventDefinition', () => {
+  const model = JSON.parse(exampleModel);
+  locate(model, 'review_request').node.boundary_events.push({ type: 'boundaryEvent', id: 'crm_failed',
+    label: 'CRM error', eventDefinition: 'errorEventDefinition', cancel_activity: true, path: [] });
+  const after = buildSnapshot(model, 'refund_process');
+  assert.deepEqual(snapshotDiff(buildSnapshot(JSON.parse(exampleModel), 'refund_process'), after),
+    { added: ['crm_failed'], removed: [], changed: {}, parts: [] });
+  assert.equal(after.elements.find((element) => element.id === 'crm_failed').event, 'errorEventDefinition');
+});
+
+test('change 6, new input document: a new dataObject and data_inputs of the task that reads it', () => {
+  const diff = diffAfter((model) => {
+    locate(model, 'refund_requested').array.unshift({ type: 'dataObject', id: 'refund_form', label: 'Refund form' });
+    locate(model, 'review_request').node.data_inputs = ['refund_form'];
+  });
+  assert.deepEqual(diff, {
+    added: ['refund_form'], removed: [], changed: { review_request: ['data_inputs'] }, parts: [],
+  });
+});
+
+test('change 7, task removed: its id is gone and nothing else differs', () => {
+  const diff = diffAfter((model) => {
+    const { array, index } = locate(model, 'refund_manually');
+    array.splice(index, 1);
+  });
+  assert.deepEqual(diff, { added: [], removed: ['refund_manually'], changed: {}, parts: [] });
+});
