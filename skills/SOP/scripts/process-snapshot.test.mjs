@@ -306,3 +306,17 @@ test('change 7, task removed: its id is gone and nothing else differs', () => {
   });
   assert.deepEqual(diff, { added: [], removed: ['refund_manually'], changed: {}, parts: [] });
 });
+
+test('snapshot: a subprocess keeps its data_inputs and data_outputs', () => {
+  const model = { process: [{ type: 'pool', id: 'p', process_id: 'proc', process: [
+    { type: 'dataObject', id: 'invoice', label: 'Invoice' },
+    { type: 'subProcess', id: 'billing', label: 'Billing', data_inputs: ['invoice'], data_outputs: ['receipt'],
+      process: [{ type: 'task', id: 'charge', label: 'Charge' }] },
+    { type: 'dataObject', id: 'receipt', label: 'Receipt' },
+  ] }] };
+  const billing = buildSnapshot(model, 'proc').elements.find((element) => element.id === 'billing');
+  assert.equal(JSON.stringify(billing), JSON.stringify({
+    id: 'billing', type: 'subProcess', label: 'Billing', container: 'p', previous: null,
+    data_inputs: ['invoice'], data_outputs: ['receipt'],
+  }));
+});
