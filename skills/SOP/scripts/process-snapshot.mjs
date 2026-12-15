@@ -8,7 +8,7 @@
 import { writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 import {
-  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, MAX_MODEL_BYTES,
+  buildSnapshot, parseSop, frontMatterProblem, readRegularFile, sha256, MAX_MODEL_BYTES, REQUIRED_KEYS,
 } from './sop-check.mjs';
 
 // Canonical order of the top-level keys; unknown keys follow in their original order.
@@ -24,7 +24,7 @@ function processJsonPath(sopPath) {
 function frontMatterMessage(sop) {
   const problem = frontMatterProblem(sop);
   if (!problem || !sop) return problem;
-  const absent = ['process_id', 'bpmn', 'bpmn_sha256'].filter((key) => !sop.meta[key]);
+  const absent = REQUIRED_KEYS.filter((key) => !sop.meta[key]);
   if (absent.length) return problem;
   return 'ключ bpmn в front matter должен быть относительным путём к файлу .json';
 }

@@ -15,7 +15,7 @@ const KNOWN_TYPES = new Set([
   ...TASK_TYPES, 'subProcess', 'pool', 'startEvent', 'endEvent', 'intermediateThrowEvent', 'intermediateCatchEvent',
   'boundaryEvent', 'exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'textAnnotation', 'association',
 ]);
-const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
+export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 
 // What each checked SOP section must contain. Sections are found by title, the number is for messages.
