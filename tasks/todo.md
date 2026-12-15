@@ -53,8 +53,8 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 **Estimated scope:** M (2 файла, основная логика)
 
 ## Checkpoint: Формат
-- [ ] `node --test skills/SOP/scripts/` зелёный
-- [ ] Человек смотрит шаблон и эталон: так будет выглядеть SOP
+- [x] `node --test skills/SOP/scripts/` зелёный
+- [x] Человек смотрит шаблон и эталон: так будет выглядеть SOP
 
 ## Phase 2: Производство SOP
 
@@ -116,7 +116,7 @@ Spec: `spec/SPEC-sop.md` · Plan: `tasks/plan.md`
 **Verification:**
 - [ ] `claude plugin validate .` без ошибок, в списке есть `sdd:SOP` и `sdd:sop-writer` (критерий 1)
 - [ ] `grep -c 'eight core areas' skills/SDD/SKILL.md` не изменился
-- [ ] `node --test skills/SOP/scripts/` зелёный
+- [x] `node --test skills/SOP/scripts/` зелёный
 
 **Dependencies:** Task 4
 

@@ -28,7 +28,8 @@ const CHECKS = [
 ];
 
 // Collects task, decision and end-event ids from a model in the bpmn MCP server JSON format.
-export function collectModel(model, warn = (message) => console.error(message)) {
+// With processId, only the pool whose process_id matches is walked; a model without pools is walked whole.
+export function collectModel(model, warn = (message) => console.error(message), processId = null) {
   const ids = { tasks: new Set(), decisions: new Set(), ends: new Set() };
   const walk = (nodes = []) => {
     for (const node of nodes) {
@@ -50,8 +51,16 @@ export function collectModel(model, warn = (message) => console.error(message)) 
       for (const boundary of node.boundary_events ?? []) walk([boundary, ...(boundary.path ?? [])]);
     }
   };
-  walk(model.process);
+  const top = model.process ?? [];
+  const hasPools = top.some((node) => node.type === 'pool');
+  walk(processId && hasPools ? top.filter((node) => node.type === 'pool' && node.process_id === processId) : top);
   return ids;
+}
+
+// True when the model has pools and none of them has the given process_id.
+function poolMissing(model, processId) {
+  const pools = (model.process ?? []).filter((node) => node.type === 'pool');
+  return Boolean(processId) && pools.length > 0 && !pools.some((pool) => pool.process_id === processId);
 }
 
 // Reads front matter and the ids the SOP refers to in sections 8, 9 and 11. Returns null without front matter.
@@ -100,8 +109,10 @@ export function checkText(sopText, modelText) {
     return { code: 2, lines: [`модель не разбирается как JSON: ${error.message}`], warnings: [] };
   }
   const warnings = [];
-  const ids = collectModel(model, (message) => warnings.push(message));
+  const processId = sop.meta.process_id || null;
+  const ids = collectModel(model, (message) => warnings.push(message), processId);
   const lines = [];
+  if (poolMissing(model, processId)) lines.push(`в модели нет пула с process_id ${processId} (ключ process_id в front matter)`);
 
   const hash = sha256(modelText);
   if (hash !== sop.meta.bpmn_sha256) {

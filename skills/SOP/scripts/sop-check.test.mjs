@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import { checkText, collectModel } from './sop-check.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -140,6 +141,34 @@ test('model traversal follows pools, branch paths and boundary-event paths', () 
     ['escalate', 'issue_refund', 'notify_refunded', 'notify_rejected', 'refund_manually', 'review_request']);
   assert.deepEqual([...ids.decisions], ['approved_gw']);
   assert.deepEqual([...ids.ends].sort(), ['escalated', 'refunded', 'rejected']);
+});
+
+// The example model with a task added to the other (customer) pool, and the SOP re-pointed at it by hash.
+function twoPoolCase(processId) {
+  const model = JSON.parse(exampleModel);
+  model.process[0].process = [{ type: 'userTask', id: 'fill_form', label: 'Fill form' }];
+  const modelText = JSON.stringify(model, null, 1);
+  const hash = createHash('sha256').update(modelText).digest('hex');
+  const sopText = exampleSop
+    .replace(/^bpmn_sha256: .*$/m, `bpmn_sha256: ${hash}`)
+    .replace(/^process_id: .*$/m, `process_id: ${processId}`);
+  return { model, modelText, sopText };
+}
+
+test('only the pool named by process_id is checked', () => {
+  const { model, modelText, sopText } = twoPoolCase('refund_process');
+  const ids = collectModel(model, () => assert.fail('unexpected warning'), 'refund_process');
+  assert.ok(!ids.tasks.has('fill_form'));
+  assert.ok(ids.tasks.has('review_request'));
+  const result = checkText(sopText, modelText);
+  assert.equal(result.code, 0, result.lines.join('\n'));
+});
+
+test('process_id that names no pool of the model is reported', () => {
+  const { modelText, sopText } = twoPoolCase('no_such_process');
+  const result = checkText(sopText, modelText);
+  assert.equal(result.code, 1);
+  assert.match(result.lines.join('\n'), /no_such_process/);
 });
 
 test('CLI prints OK and exits 0 on the example', () => {
