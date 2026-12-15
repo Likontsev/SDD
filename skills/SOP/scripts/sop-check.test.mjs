@@ -396,3 +396,21 @@ test('repeated heading of the same task in section 8 is reported', () => {
   assert.ok(result.lines.some((l) => /раздел 8/.test(l) && /повтор/.test(l) && /\bescalate\b/.test(l)),
     result.lines.join('\n'));
 });
+
+// process.json companion (skills/SOP/references/process-spec.md)
+
+test('dataObject and dataStore are known node types, not tasks, ends or decisions', () => {
+  const model = { process: [{ type: 'pool', id: 'shop', process_id: 'refund_process', process: [
+    { type: 'startEvent', id: 'start' },
+    { type: 'dataObject', id: 'request_doc', label: 'Request' },
+    { type: 'dataStore', id: 'orders_db', label: 'Orders' },
+    { type: 'userTask', id: 'review', label: 'Review', data_inputs: ['request_doc'], data_outputs: ['orders_db'] },
+    { type: 'endEvent', id: 'done' },
+  ] }] };
+  const warnings = [];
+  const ids = collectModel(model, (w) => warnings.push(w), 'refund_process');
+  assert.deepEqual(warnings, []);
+  assert.deepEqual([...ids.tasks], ['review']);
+  assert.deepEqual([...ids.ends], ['done']);
+  assert.deepEqual([...ids.decisions], []);
+});

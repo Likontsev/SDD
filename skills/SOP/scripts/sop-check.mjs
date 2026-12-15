@@ -14,6 +14,7 @@ const TASK_TYPES = new Set([
 const KNOWN_TYPES = new Set([
   ...TASK_TYPES, 'subProcess', 'pool', 'startEvent', 'endEvent', 'intermediateThrowEvent', 'intermediateCatchEvent',
   'boundaryEvent', 'exclusiveGateway', 'inclusiveGateway', 'parallelGateway', 'textAnnotation', 'association',
+  'dataObject', 'dataStore',
 ]);
 export const REQUIRED_KEYS = ['process_id', 'bpmn', 'bpmn_sha256'];
 export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
