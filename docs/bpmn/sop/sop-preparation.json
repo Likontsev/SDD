@@ -35,14 +35,14 @@
             {
               "type": "boundaryEvent",
               "id": "bpmn_unavailable",
-              "label": "Нет сервера bpmn",
+              "label": "Нет модели .json",
               "eventDefinition": "errorEventDefinition",
               "cancel_activity": true,
               "path": [
                 {
                   "type": "sendTask",
                   "id": "report_missing",
-                  "label": "Сообщить о сервере",
+                  "label": "Сообщить, чего не хватает",
                   "lane_id": "claude"
                 },
                 {
@@ -100,7 +100,7 @@
           "lane_id": "claude",
           "branches": [
             {
-              "condition": "Нет",
+              "condition": "Расхождения",
               "path": [
                 {
                   "type": "serviceTask",
@@ -110,6 +110,23 @@
                 }
               ],
               "next": "run_check"
+            },
+            {
+              "condition": "Ошибка входа или 3 попытки",
+              "path": [
+                {
+                  "type": "sendTask",
+                  "id": "report_check_failure",
+                  "label": "Показать вывод проверки",
+                  "lane_id": "claude"
+                },
+                {
+                  "type": "endEvent",
+                  "id": "check_stopped",
+                  "label": "Остановлено на проверке",
+                  "lane_id": "claude"
+                }
+              ]
             },
             {
               "condition": "Да",
