@@ -58,6 +58,48 @@ export function collectModel(model, warn = (message) => console.error(message), 
   return ids;
 }
 
+// Builds an object with keys in the given order, leaving out undefined, empty strings and empty arrays.
+// false and null are kept: cancel_activity: false and previous: null carry meaning.
+function compact(entries) {
+  const result = {};
+  for (const [key, value] of entries) {
+    if (value === undefined || value === '' || (Array.isArray(value) && value.length === 0)) continue;
+    result[key] = value;
+  }
+  return result;
+}
+
+// Snapshot of the pool whose process_id matches: the model part a SOP is written from.
+// Pure and deterministic: key order is fixed by this code, elements come in document order.
+// Returns null when the model has no such pool.
+export function buildSnapshot(model, processId) {
+  const top = model?.process ?? [];
+  const pool = top.find((node) => node.type === 'pool' && node.process_id === processId);
+  if (!pool) return null;
+  const elements = [];
+  // Walks one sequence: every flow node in it gets the container id and the id of the node before it.
+  const walk = (nodes = [], container) => {
+    let previous = null;
+    for (const node of nodes) {
+      elements.push(compact([
+        ['id', node.id], ['type', node.type], ['label', node.label], ['lane', node.lane_id],
+        ['container', container], ['previous', previous],
+        ['event', node.type.endsWith('Event') ? node.eventDefinition : undefined],
+      ]));
+      previous = node.id;
+    }
+  };
+  walk(pool.process, pool.id);
+  return {
+    pool: compact([['id', pool.id], ['label', pool.label], ['process_id', pool.process_id]]),
+    lanes: (pool.lanes ?? []).map((lane) => compact([['id', lane.id], ['label', lane.label]])),
+    participants: top.filter((node) => node.type === 'pool' && node !== pool)
+      .map((other) => compact([['id', other.id], ['label', other.label]])),
+    elements,
+    message_flows: [],
+  };
+}
+
 // True when the model has pools and none of them has the given process_id.
 function poolMissing(model, processId) {
   const pools = model.process.filter((node) => node.type === 'pool');
