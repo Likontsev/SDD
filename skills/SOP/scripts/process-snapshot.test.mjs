@@ -451,3 +451,42 @@ test('two runs give the same bytes, also after the file is rewritten with anothe
   runCli(sopPath);
   assert.ok(readFileSync(jsonPath).equals(first));
 });
+
+test('model hash that differs from bpmn_sha256 of the SOP leaves process.json untouched, code 1', () => {
+  const changedModel = exampleModel.replace('"Issue refund"', '"Issue the refund"');
+  assert.notEqual(changedModel, exampleModel);
+  const { sopPath, jsonPath } = exampleCopy({ model: changedModel });
+  const before = Buffer.from('{"facts": [], "questions": [], "snapshot": {}}');
+  writeFileSync(jsonPath, before);
+  const run = runCli(sopPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.ok(readFileSync(jsonPath).equals(before));
+  const output = run.stdout + run.stderr;
+  assert.match(output, /bpmn_sha256/);
+  const modelHash = createHash('sha256').update(changedModel).digest('hex');
+  assert.ok(!output.includes(modelHash), output);
+  assert.ok(!output.includes('95a0642b120cf7a7c2ce97bb25118b5ab6ddb630b0af7e1ff8e8806b00a09751'), output);
+  assert.ok(!output.includes('Issue the refund'), output);
+});
+
+test('model hash mismatch creates no process.json when there was none', () => {
+  const { sopPath, jsonPath } = exampleCopy({ model: exampleModel.replace('"Issue refund"', '"Pay back"') });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.ok(!existsSync(jsonPath));
+});
+
+test('bpmn_sha256 is compared case-insensitively and copied as written', () => {
+  const upper = exampleSop.replace(/^bpmn_sha256: (.*)$/m, (line, hash) => `bpmn_sha256: ${hash.toUpperCase()}`);
+  const { sopPath, jsonPath } = exampleCopy({ sop: upper });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+  assert.equal(JSON.parse(readFileSync(jsonPath, 'utf8')).bpmn_sha256,
+    '95A0642B120CF7A7C2CE97BB25118B5AB6DDB630B0AF7E1FF8E8806B00A09751');
+});
+
+test('model with CRLF line endings matches a hash taken after CRLF to LF', () => {
+  const { sopPath } = exampleCopy({ model: exampleModel.replace(/\r?\n/g, '\r\n') });
+  const run = runCli(sopPath);
+  assert.equal(run.status, 0, run.stderr);
+});

@@ -1,11 +1,11 @@
 #!/usr/bin/env node
 // process-snapshot: writes the snapshot of the BPMN model next to a SOP as <name>.process.json.
 // Usage: node process-snapshot.mjs <path to SOP.md>
-// Exit codes: 0 - file written, 2 - SOP, front matter or model cannot be read.
+// Exit codes: 0 - file written, 1 - model hash differs from bpmn_sha256 of the SOP (nothing written), 2 - SOP, front matter or model cannot be read.
 // Messages name paths given on the command line and key names, never values from the files.
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
-import { buildSnapshot, parseSop } from './sop-check.mjs';
+import { buildSnapshot, parseSop, sha256 } from './sop-check.mjs';
 
 // The process.json path comes from the SOP path only, never from file content.
 function processJsonPath(sopPath) {
@@ -26,8 +26,12 @@ function canonical(existing, written) {
 
 function writeSnapshot(sopPath) {
   const sop = parseSop(readFileSync(sopPath, 'utf8'));
-  const model = JSON.parse(readFileSync(resolve(dirname(sopPath), sop.meta.bpmn), 'utf8').replace(/^﻿/, ''));
+  const modelText = readFileSync(resolve(dirname(sopPath), sop.meta.bpmn), 'utf8');
+  const model = JSON.parse(modelText.replace(/^﻿/, ''));
   const { process_id: processId, bpmn, bpmn_sha256: bpmnSha256 } = sop.meta;
+  if (sha256(modelText) !== bpmnSha256.toLowerCase()) {
+    return { code: 1, lines: [`${sopPath}: модель изменилась после SOP (bpmn_sha256 в front matter не совпадает с моделью), process.json не обновлён`] };
+  }
   const path = processJsonPath(sopPath);
   const existing = existsSync(path)
     ? JSON.parse(readFileSync(path, 'utf8').replace(/^﻿/, ''))
