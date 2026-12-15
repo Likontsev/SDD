@@ -144,13 +144,18 @@
 **Description:** Во временной папке-проекте с копией случая `clean` основная сессия проходит скилл от `run_check` до `review_draft`, на копии `rule4` - до `fix_mismatches` и повторного круга. Затем версия плагина 0.6.0, одна строка об агенте в README, запись в `skills/SDD/SOURCE.md`.
 
 **Acceptance criteria:**
-- [ ] `clean`: код 0, агент вызван, «замечаний нет», переход к `review_draft`. `rule4`: замечание правила 4 ушло писателю, после исправления `run_check` и агент снова прошли.
-- [ ] `plugin.json` - `0.6.0`, в README одна новая строка, в `SOURCE.md` запись о версии 0.6.0.
-- [ ] В отчёте сказано, что агенты запускались через `general-purpose` по тексту определений.
+- [x] `clean`: код 0, агент вызван, «замечаний нет», переход к `review_draft`. `rule4`: замечание правила 4 ушло писателю, после исправления `run_check` и агент снова прошли.
+- [x] `plugin.json` - `0.6.0`, в README одна новая строка, в `SOURCE.md` запись о версии 0.6.0.
+- [x] В отчёте сказано, что агенты запускались через `general-purpose` по тексту определений.
+
+**Сквозной прогон** (2026-12-15, копии случаев во временной папке; агенты `sop-validator` и `sop-writer` запускались через `general-purpose` по тексту определений из `agents/`):
+- `clean`: `sop-check` код 0 → `sop-validator` «замечаний нет», спорного и предложений нет → `review_draft`.
+- `rule4`: `sop-check` код 0 → `sop-validator` «есть замечания», правило 4, `escalate` → `fix_mismatches`: строка замечания дословно ушла `sop-writer` в «Замечаниях проверки», писатель пометил роль «Руководитель (lead)» как дополнительную с источником `escalate` и дописал строку 0.1 истории → `process-snapshot` код 0 → `sop-check` код 0 → `sop-validator` «замечаний нет» → `review_draft`.
+- Замечено для ревью: писатель дописал правку в существующую строку 0.1 раздела 15, а не новой строкой.
 
 **Verification:**
-- [ ] `claude plugin validate .` без ошибок
-- [ ] `node --test skills/SOP/scripts/` зелёный
+- [x] `claude plugin validate .` без ошибок
+- [x] `node --test skills/SOP/scripts/` зелёный
 
 **Dependencies:** Task 3, Task 4, Task 5, Task 6
 
