@@ -1,6 +1,6 @@
 # Spec Delta: Process Specification для SOP - V2, модуль `process-spec`
 
-Status: proposed
+Status: implemented
 
 ## Objective
 

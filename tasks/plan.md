@@ -54,32 +54,32 @@ buildSnapshot в sop-check.mjs (задача 1)
 ## Task List
 
 ### Phase 1: Снимок и формат
-- [ ] Task 1: `buildSnapshot` в `sop-check.mjs` по TDD. M, 2 файла
-- [ ] Task 2: CLI `process-snapshot.mjs`: сверка хэша, слияние с файлом, канонический вывод, коды выхода. S, 2 файла
-- [ ] Task 3: `process-spec.md`, эталон `refund_process.process.json`, абзац в шаблоне SOP. M, 3 файла
+- [x] Task 1: `buildSnapshot` в `sop-check.mjs` по TDD. M, 2 файла
+- [x] Task 2: CLI `process-snapshot.mjs`: сверка хэша, слияние с файлом, канонический вывод, коды выхода. S, 2 файла
+- [x] Task 3: `process-spec.md`, эталон `refund_process.process.json`, абзац в шаблоне SOP. M, 3 файла
 
 ### Checkpoint: Снимок и формат
-- [ ] `node --test skills/SOP/scripts/` зелёный, 42 прежних теста без правок
-- [ ] Человек смотрит `process-spec.md` и эталон: формат снимка - договор и для `sop-sync`
+- [x] `node --test skills/SOP/scripts/` зелёный, 42 прежних теста без правок
+- [x] Человек смотрит `process-spec.md` и эталон: формат снимка - договор и для `sop-sync`
 
 ### Phase 2: Проверка
-- [ ] Task 4: `sop-check` - чтение `process.json`, совпадение ключей и снимка, предупреждение без файла, `dataObject` и `dataStore`. M, 2 файла
-- [ ] Task 5: `sop-check` - правила фактов и вопросов. S, 2 файла
+- [x] Task 4: `sop-check` - чтение `process.json`, совпадение ключей и снимка, предупреждение без файла, `dataObject` и `dataStore`. M, 2 файла
+- [x] Task 5: `sop-check` - правила фактов и вопросов. S, 2 файла
 
 ### Phase 3: Агент и скилл (задача 6 параллельно с задачами 4-5)
-- [ ] Task 6: агент `sop-writer` ведёт факты и вопросы в `process.json`. S, 1 файл
-- [ ] Task 7: скилл `SOP`: только новые ответы, `process-snapshot` после агента, уровень из файла. S, 1 файл
+- [x] Task 6: агент `sop-writer` ведёт факты и вопросы в `process.json`. S, 1 файл
+- [x] Task 7: скилл `SOP`: только новые ответы, `process-snapshot` после агента, уровень из файла. S, 1 файл
 
 ### Checkpoint: Проверка, агент и скилл
-- [ ] Тесты зелёные, `sop-check` на эталоне - 0
+- [x] Тесты зелёные, `sop-check` на эталоне - 0
 
 ### Phase 4: Прогон и выпуск
-- [ ] Task 8: сквозной прогон по критерию 6, версия 0.5.0, строка в README, запись в `SOURCE.md`. S, 3 файла
+- [x] Task 8: сквозной прогон по критерию 6, версия 0.5.0, строка в README, запись в `SOURCE.md`. S, 3 файла
 
 ### Checkpoint: Complete
-- [ ] Все 7 критериев спецификации выполнены, Definition of Done соблюдён
-- [ ] Ревью `sdd:sdd-reviewer` (ось безопасности через `security-audit`), Critical и required закрыты
-- [ ] После выпуска итог внесён в `spec/SPEC-sop.md` (в том числе таблица трассировки BPMN), дельта получает `Status: implemented`
+- [x] Все 7 критериев спецификации выполнены, Definition of Done соблюдён
+- [x] Ревью `sdd:sdd-reviewer` (ось безопасности через `security-audit`), Critical и required закрыты
+- [x] После выпуска итог внесён в `spec/SPEC-sop.md` (в том числе таблица трассировки BPMN), дельта получает `Status: implemented`
 - [ ] Push в `main` только с согласия пользователя, перед ним проверка на секреты и личную почту
 
 ## Risks and Mitigations

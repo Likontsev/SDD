@@ -1,6 +1,8 @@
-# Spec Delta: SOP по BPMN - V1
+# Spec Delta: SOP по BPMN - V1.1
 
 Status: implemented
+
+V1.1 = V1 и дельта [`SPEC-process-spec.md`](SPEC-process-spec.md) (спутник SOP `<имя SOP>.process.json`, плагин 0.5.0). Что она изменила, сказано в разделе «Спутник SOP (V1.1)».
 
 ## Objective
 
@@ -164,10 +166,10 @@ sequenceDiagram
 | `sop_requested` | startEvent «Нужен SOP» | Владелец | `skills/SOP/SKILL.md`, выбор модели и пути SOP | 2 |
 | `read_bpmn` | serviceTask «Прочитать BPMN» | Claude | `skills/SOP/SKILL.md`, получение модели | 2 |
 | `bpmn_unavailable` / `report_missing` / `stopped` | error boundary «Нет модели .json», sendTask, конец | Claude | `skills/SOP/SKILL.md`, правило остановки | - |
-| `draft_sop` | serviceTask «Написать черновик» | sop-writer | `agents/sop-writer.md` | 2, 3 |
-| `gaps_gw` / `answer_questions` | развилка и userTask | Claude / Владелец | `skills/SOP/SKILL.md`, вопросы блоками | 5 |
-| `run_check` | scriptTask «Проверить согласованность» | Claude | `skills/SOP/scripts/sop-check.mjs`, смысловая проверка по чек-листу в `skills/SOP/SKILL.md` | 4 |
-| `check_gw` / `fix_mismatches` | развилка и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода и смысловым замечаниям), `agents/sop-writer.md` (режим исправления) | 4 |
+| `draft_sop` | serviceTask «Написать черновик» | sop-writer | `agents/sop-writer.md` (факты и вопросы в `process.json`), затем `skills/SOP/scripts/process-snapshot.mjs` | 2, 3; process-spec 2, 6 |
+| `gaps_gw` / `answer_questions` | развилка и userTask | Claude / Владелец | `skills/SOP/SKILL.md`, открытые вопросы из `process.json` блоками, агенту только новые ответы по id | 5; process-spec 6 |
+| `run_check` | scriptTask «Проверить согласованность» | Claude | `skills/SOP/scripts/sop-check.mjs` (SOP, ключи и снимок `process.json`, правила фактов и вопросов), смысловая проверка по чек-листу в `skills/SOP/SKILL.md` | 4; process-spec 3, 4, 5 |
+| `check_gw` / `fix_mismatches` | развилка и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода, порядок разбора строк кода 1, смысловые замечания), `agents/sop-writer.md` (режим исправления), затем `process-snapshot.mjs` | 4; process-spec 4 |
 | `report_check_failure` / `check_stopped` | sendTask «Показать вывод проверки», конец | Claude | `skills/SOP/SKILL.md`, код 2, «нет пула» и предел трёх исправлений | 4 |
 | `review_draft` | userTask «Проверить черновик» | Владелец | `skills/SOP/SKILL.md`, показ черновика и `Review` | 6 |
 | `approve_gw` / `set_approved` / `sop_approved` | развилка, serviceTask, конец | Владелец / Claude | `skills/SOP/SKILL.md`, смена статуса | 6 |
@@ -179,13 +181,23 @@ sequenceDiagram
 - Матрица RACI.
 - Синхронизация в обе стороны и анализ влияния изменений сверх проверки хэша, включая предложения править модель по итогам SOP.
 - Объекты и хранилища данных из чужих `.bpmn`: `bpmn_import` их не читает.
-- Отдельный агент-валидатор и модель процесса в YAML: в V1 их заменяют `sop-check` и метки в самом SOP.
+- Отдельный агент-валидатор (модуль `sop-validator`). Модель процесса в YAML не нужна: в V1.1 её место занял спутник `process.json` в JSON.
+- Что ещё отложено по модулю `process-spec`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-process-spec.md`](SPEC-process-spec.md).
 - Отложено по ревью V1 (не блокирует слияние):
   - ограничить путь `bpmn` корнем репозитория и не идти по символическим ссылкам: сейчас через `..` можно указать любой `.json`, и в выводе окажутся его `type` и `id`;
   - тест на ошибку чтения (EACCES) на POSIX: ветка в коде есть, теста нет;
   - ограды `~~~` и повторы строк в разделах 9 и 11;
   - узлы неожиданной формы внутри `process` (строка вместо объекта, `id` не строка, `null`): сейчас строка даёт код 0 с предупреждением, числовой `id` - код 1 с ложным расхождением, `null` - код 2 в CLI и исключение при вызове как модуля; нужен код 2 во всех случаях;
   - проверка id в обратных кавычках внутри текста SOP, а не только в заголовках и началах строк.
+
+## Спутник SOP (V1.1)
+
+Рядом с каждым SOP лежит `<имя SOP>.process.json`, формат `sop-process-spec/1` описан в `skills/SOP/references/process-spec.md`.
+
+- Снимок модели (пул, дорожки, участники, элементы с соседями, потоки сообщений, объекты и хранилища данных) и ключи `process_id`, `bpmn`, `bpmn_sha256` пишет только скрипт `process-snapshot.mjs`: при совпадении хэша модели с SOP, атомарно, с отказом на символическую ссылку.
+- Факты `F<n>` (статус `владелец` или `проверить`) и вопросы `Q<n>` (`open`, `answered`, `skipped`) ведёт агент `sop-writer`. Номера постоянные, вопросы не удаляются. Метки `[владелец]`, `[проверить]` и «Не определено» в тексте SOP согласованы с файлом.
+- `sop-check` дополнительно проверяет, что ключи и снимок `process.json` совпадают с SOP и моделью, и правила фактов и вопросов. Без файла выдаётся предупреждение, а SOP V1 проверяется как раньше.
+- Скилл передаёт агенту только новые ответы по id вопроса, после каждого вызова агента запускает `process-snapshot`, а код 1 `sop-check` разбирает в порядке: предел трёх исправлений, «нет пула», «SOP устарел», ключи скрипта, остальное.
 
 ## Decisions
 
