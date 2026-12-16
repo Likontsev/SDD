@@ -570,7 +570,7 @@ test('model diff: a node outside the pool of the SOP is added, its pool is chang
     node(model, 'customer').process.push({ type: 'userTask', id: 'customer_check', label: 'Check' });
   });
   assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [
-    { kind: 'изменён', id: 'customer' },
+    { kind: 'состав', id: 'customer' },
     { kind: 'добавлен', id: 'customer_check' },
   ]);
 });
@@ -592,7 +592,7 @@ test('model diff: another order of a path changes the node that holds it', () =>
     const path = node(model, 'review_sla').path;
     [path[0], path[1]] = [path[1], path[0]];
   });
-  assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [{ kind: 'изменён', id: 'review_sla' }]);
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [{ kind: 'состав', id: 'review_sla' }]);
 });
 
 test('model diff: removed nodes come after the new model, in the order of the old one', () => {
@@ -602,9 +602,9 @@ test('model diff: removed nodes come after the new model, in the order of the ol
     node(model, 'shop').process.push({ type: 'textAnnotation', id: 'note', text: 'n' });
   });
   assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [
-    { kind: 'изменён', id: 'shop' },
-    { kind: 'изменён', id: 'review_sla' },
-    { kind: 'изменён', id: 'approved_gw' },
+    { kind: 'состав', id: 'shop' },
+    { kind: 'состав', id: 'review_sla' },
+    { kind: 'состав', id: 'approved_gw' },
     { kind: 'добавлен', id: 'note' },
     { kind: 'удалён', id: 'escalate' },
     { kind: 'удалён', id: 'escalated' },
@@ -617,14 +617,89 @@ test('model diff: a repeated id in either model is one repeat line, not compared
     node(model, 'customer').process.push({ type: 'userTask', id: 'escalate', label: 'Copy' });
   });
   assert.deepEqual(diffModels(JSON.parse(exampleModel), twice), [
-    { kind: 'изменён', id: 'customer' },
+    { kind: 'состав', id: 'customer' },
     { kind: 'повтор', id: 'escalate' },
   ]);
   const removed = modelAfter((model) => { node(model, 'review_sla').path.splice(0, 1); });
   assert.deepEqual(diffModels(twice, removed), [
-    { kind: 'изменён', id: 'customer' },
-    { kind: 'изменён', id: 'review_sla' },
+    { kind: 'состав', id: 'customer' },
+    { kind: 'состав', id: 'review_sla' },
     { kind: 'повтор', id: 'escalate' },
+  ]);
+});
+
+// A draft that puts approve_large at the head of the "Yes" branch of approved_gw.
+function withApproveLarge(edit = () => {}) {
+  return modelAfter((model) => {
+    const gateway = node(model, 'approved_gw');
+    gateway.branches[0].path.unshift(
+      { type: 'userTask', id: 'approve_large', label: 'Approve large', lane_id: 'support' });
+    edit(gateway);
+  });
+}
+
+test('model diff: a node inserted into a branch path is a composition change of the gateway', () => {
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), withApproveLarge()), [
+    { kind: 'состав', id: 'approved_gw' },
+    { kind: 'добавлен', id: 'approve_large' },
+  ]);
+});
+
+test('model diff: an inserted node and is_default of another branch is a change of the gateway', () => {
+  const after = withApproveLarge((gateway) => { gateway.branches[1].is_default = true; });
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [
+    { kind: 'изменён', id: 'approved_gw' },
+    { kind: 'добавлен', id: 'approve_large' },
+  ]);
+});
+
+test('model diff: an inserted node and next of another branch is a change of the gateway', () => {
+  const after = withApproveLarge((gateway) => { gateway.branches[1].next = 'refunded'; });
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [
+    { kind: 'изменён', id: 'approved_gw' },
+    { kind: 'добавлен', id: 'approve_large' },
+  ]);
+});
+
+test('model diff: an inserted node and has_join of the gateway is a change of the gateway', () => {
+  const after = withApproveLarge((gateway) => { gateway.has_join = true; });
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), after), [
+    { kind: 'изменён', id: 'approved_gw' },
+    { kind: 'добавлен', id: 'approve_large' },
+  ]);
+});
+
+test('model diff: an added or removed branch is a change of the gateway, not a composition change', () => {
+  const added = modelAfter((model) => {
+    node(model, 'approved_gw').branches.push({ condition: 'Maybe', path: [] });
+  });
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), added), [{ kind: 'изменён', id: 'approved_gw' }]);
+  const removed = modelAfter((model) => { node(model, 'approved_gw').branches.splice(1, 1); });
+  assert.deepEqual(diffModels(JSON.parse(exampleModel), removed), [
+    { kind: 'изменён', id: 'approved_gw' },
+    { kind: 'удалён', id: 'notify_rejected' },
+    { kind: 'удалён', id: 'rejected' },
+  ]);
+});
+
+test('model diff: a node held directly by a key is left out of the own form, a scalar in its place is a change', () => {
+  const holder = (value) => ({ process: [{ type: 'task', id: 'holder', item: value }] });
+  assert.deepEqual(diffModels(holder({ id: 'a', label: 'A' }), holder({ id: 'b', label: 'B' })), [
+    { kind: 'состав', id: 'holder' },
+    { kind: 'добавлен', id: 'b' },
+    { kind: 'удалён', id: 'a' },
+  ]);
+  assert.deepEqual(diffModels(holder({ id: 'a' }), holder('a')), [
+    { kind: 'изменён', id: 'holder' },
+    { kind: 'удалён', id: 'a' },
+  ]);
+  assert.deepEqual(diffModels(holder([{ id: 'a' }]), holder(['a'])), [
+    { kind: 'изменён', id: 'holder' },
+    { kind: 'удалён', id: 'a' },
+  ]);
+  assert.deepEqual(diffModels(holder([null, { id: 'a' }]), holder([null])), [
+    { kind: 'состав', id: 'holder' },
+    { kind: 'удалён', id: 'a' },
   ]);
 });
 
@@ -1076,8 +1151,22 @@ test('CLI: --base shows a task added to the customer pool, which the snapshot do
   assert.equal(runCli(sopPath, '--model', draftPath).status, 0);
   const run = runCli(sopPath, '--model', draftPath, '--base', modelPath);
   assert.equal(run.status, 1, run.stderr);
-  assert.equal(run.stdout, 'модель | изменён | customer\nмодель | добавлен | customer_check\n');
+  assert.equal(run.stdout, 'модель | состав | customer\nмодель | добавлен | customer_check\n');
   assert.equal(run.stderr, '');
+});
+
+test('CLI: --base shows a task inserted into a branch as a composition change of approved_gw, code 1', () => {
+  const draft = modelAfter((model) => {
+    node(model, 'approved_gw').branches[0].path.unshift(
+      { type: 'userTask', id: 'approve_large', label: 'Approve large', lane_id: 'support' });
+  });
+  const { sopPath, modelPath, draftPath } = baseCopy(JSON.parse(exampleModel), draft);
+  const run = runCli(sopPath, '--model', draftPath, '--base', modelPath);
+  assert.equal(run.status, 1, run.stderr);
+  assert.deepEqual(run.stdout.split('\n').filter((line) => line.startsWith('модель |')), [
+    'модель | состав | approved_gw',
+    'модель | добавлен | approve_large',
+  ]);
 });
 
 test('CLI: --base shows is_default and next of the second branch of approved_gw, code 1', () => {
@@ -1136,7 +1225,7 @@ test('CLI: with --base a repeated id is a repeat line, code 1', () => {
   const { sopPath, modelPath, draftPath } = baseCopy(JSON.parse(exampleModel), draft);
   const run = runCli(sopPath, '--model', draftPath, '--base', modelPath);
   assert.equal(run.status, 1, run.stderr);
-  assert.equal(run.stdout, 'модель | изменён | customer\nмодель | повтор | escalate\n');
+  assert.equal(run.stdout, 'модель | состав | customer\nмодель | повтор | escalate\n');
 });
 
 test('CLI: --base without --model, twice or without a value prints usage, code 2', () => {
@@ -1193,7 +1282,7 @@ test('CLI: with --base no label or text and no unsafe id reaches stdout, the sam
   assert.equal(run.stdout, [
     'изменён | approved_gw | branches | разделы 8, 9',
     'пересмотреть | Q5 | open | about approved_gw (изменён)',
-    'модель | изменён | customer',
+    'модель | состав | customer',
     'модель | добавлен | <id не по шаблону>',
     'модель | изменён | approved_gw',
     '',

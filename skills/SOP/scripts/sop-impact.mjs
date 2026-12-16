@@ -4,7 +4,8 @@
 // Usage: node sop-impact.mjs <path to SOP.md> [--model <path to .json>] [--base <path to .json>]
 // The model is the file of the bpmn key in the SOP front matter, or the file given with --model.
 // With --base (only together with --model) the base model is also compared with the model as a whole, every pool
-// included, and each node whose own form differs gets a line "модель | <kind> | <id>" after the snapshot lines.
+// included, and each node whose form differs gets a line "модель | <kind> | <id>" after the snapshot lines:
+// изменён for its own fields, состав when only the set or order of its nested nodes changed.
 // Exit codes: 0 - the snapshots are deep-equal and, with --base, the models too, "Изменений нет" in stdout;
 // 1 - the report in stdout; 2 - the command line cannot be used, or the SOP, its front matter, process.json or its
 // snapshot, the model or the base cannot be read (each limited to 5 MB), process.json or the base is a symlink,
@@ -241,19 +242,30 @@ export function formatReport(changes, entries, level) {
   ];
 }
 
-// Canonical JSON of the own form of a model node: its fields with keys sorted, every nested object with a string id
-// replaced by that id, nested objects without an id (branches, timer) kept with the same replacement inside.
-// Built as a string, so a key such as __proto__ is kept as any other key.
-function ownForm(value, top = true) {
-  if (Array.isArray(value)) return `[${value.map((item) => ownForm(item, false)).join(',')}]`;
+const isNode = (value) => value !== null && typeof value === 'object' && typeof value.id === 'string';
+
+// Stands for a nested node held directly by a key in the form of own fields. It is not JSON, so no value
+// of a field has the same form.
+const NESTED_NODE = '#node';
+
+// Canonical JSON of a model node with keys sorted. The full form replaces every nested object with a string id
+// (a nested node) by that id. The form of own fields (own = true) leaves nested nodes out: an array drops them,
+// a node held directly by a key becomes NESTED_NODE. Nested objects without an id (branches, timer) are kept
+// under the same rules in both forms. Built as a string, so a key such as __proto__ is kept as any other key.
+function nodeForm(value, own, top = true) {
+  if (Array.isArray(value)) {
+    const items = own ? value.filter((item) => !isNode(item)) : value;
+    return `[${items.map((item) => nodeForm(item, own, false)).join(',')}]`;
+  }
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (!top && typeof value.id === 'string') return JSON.stringify(value.id);
+  if (!top && typeof value.id === 'string') return own ? NESTED_NODE : JSON.stringify(value.id);
   const keys = Object.keys(value).sort();
-  return `{${keys.map((key) => `${JSON.stringify(key)}:${ownForm(value[key], false)}`).join(',')}}`;
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${nodeForm(value[key], own, false)}`).join(',')}}`;
 }
 
 // Nodes of a whole model, every pool included: each object with a string id, in the order of a depth-first walk.
-// Returns a Map from id to { form, repeated }; a repeated id keeps the place of its first node.
+// Returns a Map from id to { form, own, repeated }: the full form, the form of own fields and whether the id
+// is repeated; a repeated id keeps the place of its first node.
 function modelNodes(model) {
   const nodes = new Map();
   const visit = (value) => {
@@ -265,7 +277,7 @@ function modelNodes(model) {
     if (typeof value.id === 'string') {
       const seen = nodes.get(value.id);
       if (seen) seen.repeated = true;
-      else nodes.set(value.id, { form: ownForm(value), repeated: false });
+      else nodes.set(value.id, { form: nodeForm(value, false), own: nodeForm(value, true), repeated: false });
     }
     Object.values(value).forEach(visit);
   };
@@ -273,10 +285,11 @@ function modelNodes(model) {
   return nodes;
 }
 
-// Compares two whole models node by node. Returns { kind, id } in report order: nodes of the new model whose form
-// differs (изменён) or that the old one lacks (добавлен), in the order of the new model, then the nodes the new
-// model lacks (удалён) in the order of the old one. An id repeated in either model is one повтор at its first place
-// and is not compared.
+// Compares two whole models node by node. Returns { kind, id } in report order: nodes of the new model whose own
+// fields differ (изменён), whose own fields are equal but the full form differs, that is only the set or order
+// of nested nodes changed (состав), or that the old one lacks (добавлен), in the order of the new model, then
+// the nodes the new model lacks (удалён) in the order of the old one. An id repeated in either model is one повтор
+// at its first place and is not compared.
 export function diffModels(before, after) {
   const was = modelNodes(before);
   const now = modelNodes(after);
@@ -285,7 +298,8 @@ export function diffModels(before, after) {
     const previous = was.get(id);
     if (current.repeated || previous?.repeated) changes.push({ kind: 'повтор', id });
     else if (!previous) changes.push({ kind: 'добавлен', id });
-    else if (previous.form !== current.form) changes.push({ kind: 'изменён', id });
+    else if (previous.own !== current.own) changes.push({ kind: 'изменён', id });
+    else if (previous.form !== current.form) changes.push({ kind: 'состав', id });
   }
   for (const [id, previous] of was) {
     if (!now.has(id)) changes.push({ kind: previous.repeated ? 'повтор' : 'удалён', id });
