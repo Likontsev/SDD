@@ -1,12 +1,15 @@
 #!/usr/bin/env node
 // sop-impact: what changed between the model snapshot stored in process.json and the current model,
 // and which SOP sections, facts and questions the changes touch.
-// Usage: node sop-impact.mjs <path to SOP.md> [--model <path to .json>]
+// Usage: node sop-impact.mjs <path to SOP.md> [--model <path to .json>] [--base <path to .json>]
 // The model is the file of the bpmn key in the SOP front matter, or the file given with --model.
-// Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout;
-// 2 - the command line cannot be used, or the SOP, its front matter, process.json or its snapshot, or the model
-// cannot be read (each limited to 5 MB), process.json is a symlink or of another format, or the model has no pool
-// with the process_id of the SOP; the message in stderr. Model hashes are not compared: only the snapshots decide.
+// With --base (only together with --model) the base model is also compared with the model as a whole, every pool
+// included, and each node whose own form differs gets a line "модель | <kind> | <id>" after the snapshot lines.
+// Exit codes: 0 - the snapshots are deep-equal and, with --base, the models too, "Изменений нет" in stdout;
+// 1 - the report in stdout; 2 - the command line cannot be used, or the SOP, its front matter, process.json or its
+// snapshot, the model or the base cannot be read (each limited to 5 MB), process.json or the base is a symlink,
+// process.json is of another format or the model has no pool with the process_id of the SOP; the message in stderr.
+// Model hashes are not compared: only the snapshots and, with --base, the node forms decide.
 // Messages name the paths given on the command line, the process.json path derived from the SOP path, key names
 // and ids, never values from the files.
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
@@ -238,26 +241,88 @@ export function formatReport(changes, entries, level) {
   ];
 }
 
-const USAGE = 'использование: node sop-impact.mjs <путь к SOP.md> [--model <путь к .json>]';
+// Canonical JSON of the own form of a model node: its fields with keys sorted, every nested object with a string id
+// replaced by that id, nested objects without an id (branches, timer) kept with the same replacement inside.
+// Built as a string, so a key such as __proto__ is kept as any other key.
+function ownForm(value, top = true) {
+  if (Array.isArray(value)) return `[${value.map((item) => ownForm(item, false)).join(',')}]`;
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (!top && typeof value.id === 'string') return JSON.stringify(value.id);
+  const keys = Object.keys(value).sort();
+  return `{${keys.map((key) => `${JSON.stringify(key)}:${ownForm(value[key], false)}`).join(',')}}`;
+}
 
-// Reads the command line: one SOP path and at most one --model with its value, in any order.
-// Returns { sopPath, modelPath } or null; an unknown argument is not echoed, the usage line is enough.
+// Nodes of a whole model, every pool included: each object with a string id, in the order of a depth-first walk.
+// Returns a Map from id to { form, repeated }; a repeated id keeps the place of its first node.
+function modelNodes(model) {
+  const nodes = new Map();
+  const visit = (value) => {
+    if (Array.isArray(value)) {
+      value.forEach(visit);
+      return;
+    }
+    if (value === null || typeof value !== 'object') return;
+    if (typeof value.id === 'string') {
+      const seen = nodes.get(value.id);
+      if (seen) seen.repeated = true;
+      else nodes.set(value.id, { form: ownForm(value), repeated: false });
+    }
+    Object.values(value).forEach(visit);
+  };
+  visit(model);
+  return nodes;
+}
+
+// Compares two whole models node by node. Returns { kind, id } in report order: nodes of the new model whose form
+// differs (изменён) or that the old one lacks (добавлен), in the order of the new model, then the nodes the new
+// model lacks (удалён) in the order of the old one. An id repeated in either model is one повтор at its first place
+// and is not compared.
+export function diffModels(before, after) {
+  const was = modelNodes(before);
+  const now = modelNodes(after);
+  const changes = [];
+  for (const [id, current] of now) {
+    const previous = was.get(id);
+    if (current.repeated || previous?.repeated) changes.push({ kind: 'повтор', id });
+    else if (!previous) changes.push({ kind: 'добавлен', id });
+    else if (previous.form !== current.form) changes.push({ kind: 'изменён', id });
+  }
+  for (const [id, previous] of was) {
+    if (!now.has(id)) changes.push({ kind: previous.repeated ? 'повтор' : 'удалён', id });
+  }
+  return changes;
+}
+
+// Lines of the model comparison: the kind and the id only, an id outside the safe pattern replaced.
+export function formatModelReport(changes) {
+  return changes.map(({ kind, id }) => `модель | ${kind} | ${SAFE_ID.test(id) ? id : '<id не по шаблону>'}`);
+}
+
+const USAGE = 'использование: node sop-impact.mjs <путь к SOP.md> [--model <путь к .json>] [--base <путь к .json>];'
+  + ' --base только вместе с --model';
+
+// Reads the command line: one SOP path, at most one --model and at most one --base with their values, in any order;
+// --base only with --model. Returns { sopPath, modelPath, basePath } or null; an unknown argument is not echoed,
+// the usage line is enough.
 function parseArgs(args) {
   let sopPath;
   let modelPath;
+  let basePath;
   for (let index = 0; index < args.length; index += 1) {
     const arg = args[index];
-    if (arg === '--model') {
-      if (modelPath !== undefined || index + 1 >= args.length) return null;
+    if (arg === '--model' || arg === '--base') {
+      if ((arg === '--model' ? modelPath : basePath) !== undefined || index + 1 >= args.length) return null;
       index += 1;
-      modelPath = args[index];
+      if (arg === '--model') modelPath = args[index];
+      else basePath = args[index];
     } else if (arg.startsWith('-') || sopPath !== undefined) {
       return null;
     } else {
       sopPath = arg;
     }
   }
-  return sopPath === undefined ? null : { sopPath, modelPath };
+  if (sopPath === undefined || (basePath !== undefined && modelPath === undefined)) return null;
+  return { sopPath, modelPath, basePath };
 }
 
 const MODEL = '(ключ bpmn в front matter)';
@@ -293,7 +358,9 @@ function readCompanion(sopPath) {
   const parsed = parseJson(file.text);
   if (!parsed) return { problem: `${path} не разбирается как JSON` };
   if (!isObject(parsed.value)) return { problem: `${path}: ожидается объект JSON` };
-  if (parsed.value.format !== PROCESS_FORMAT) return { problem: `${path}: неизвестный format, ожидается ${PROCESS_FORMAT}` };
+  if (parsed.value.format !== PROCESS_FORMAT) {
+    return { problem: `${path}: неизвестный format, ожидается ${PROCESS_FORMAT}` };
+  }
   if (!isObject(parsed.value.snapshot)) return { problem: `${path}: нет snapshot, ожидается объект` };
   return { content: parsed.value };
 }
@@ -317,12 +384,20 @@ function readModel(sopPath, bpmn, modelPath) {
   return { model: parsed.value };
 }
 
+// Reads the base model given with --base, named as given; a link is refused and its target never named.
+// Returns { model } or { problem }.
+function readBase(basePath) {
+  if (isSymlink(basePath)) return { problem: `${basePath} - символическая ссылка` };
+  return readModel(undefined, undefined, basePath);
+}
+
 // The stored snapshot differs from the new one where no report line looks (a repeated id, a key outside the
 // snapshot key lists): code 0 is kept for equal snapshots only, and nothing of the difference is named.
 const SNAPSHOT_CHANGED = 'снимок | изменён | -';
 
-// Reads the SOP, the stored snapshot and the model and compares them. Returns { code, lines }.
-function impact({ sopPath, modelPath }) {
+// Reads the SOP, the stored snapshot and the model and compares them; with basePath also compares the base model
+// with the model as a whole. Returns { code, lines }.
+function impact({ sopPath, modelPath, basePath }) {
   const fail = (message) => ({ code: 2, lines: [message] });
   if (!existsSync(sopPath)) return fail(`нет файла SOP: ${sopPath}`);
   const sopFile = readRegularFile(sopPath, MAX_MODEL_BYTES);
@@ -335,12 +410,18 @@ function impact({ sopPath, modelPath }) {
   const { content } = companion;
   const model = readModel(sopPath, sop.meta.bpmn, modelPath);
   if (model.problem) return fail(model.problem);
+  const base = basePath === undefined ? undefined : readBase(basePath);
+  if (base?.problem) return fail(base.problem);
   const snapshot = buildSnapshot(model.model, sop.meta.process_id);
   if (!snapshot) return fail(`${sopPath}: в модели нет пула с process_id из front matter`);
   const changes = diffSnapshots(content.snapshot, snapshot);
   let lines;
-  if (changes.length) lines = formatReport(changes, relatedEntries(changes, content.facts, content.questions), content.level);
-  else lines = isDeepStrictEqual(content.snapshot, snapshot) ? [] : [SNAPSHOT_CHANGED];
+  if (changes.length) {
+    lines = formatReport(changes, relatedEntries(changes, content.facts, content.questions), content.level);
+  } else {
+    lines = isDeepStrictEqual(content.snapshot, snapshot) ? [] : [SNAPSHOT_CHANGED];
+  }
+  if (base) lines.push(...formatModelReport(diffModels(base.model, model.model)));
   return lines.length ? { code: 1, lines } : { code: 0, lines: ['Изменений нет'] };
 }
 
