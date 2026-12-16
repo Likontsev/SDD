@@ -7,7 +7,7 @@ import { tmpdir } from 'node:os';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { spawnSync } from 'node:child_process';
-import { buildSnapshot } from './sop-check.mjs';
+import { buildSnapshot, SAFE_ID, TASK_TYPES } from './sop-check.mjs';
 import { SECTIONS, filterLevel, diffSnapshots, relatedEntries, formatReport } from './sop-impact.mjs';
 
 const here = dirname(fileURLToPath(import.meta.url));
@@ -51,6 +51,11 @@ test('sections: the whole table is the table of the spec, row by row', () => {
     message_in: [7],
     message_out: [11],
   });
+});
+
+test('sop-check exports the id pattern and the task types sop-impact uses', () => {
+  assert.ok(SAFE_ID.test('review_request') && !SAFE_ID.test('two words') && !SAFE_ID.test('x'.repeat(65)));
+  assert.ok(TASK_TYPES.has('userTask') && TASK_TYPES.has('businessRuleTask') && !TASK_TYPES.has('exclusiveGateway'));
 });
 
 test('level 1 drops sections 3, 4, 6, 10, 12, 13, 14', () => {

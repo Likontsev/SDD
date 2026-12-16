@@ -13,7 +13,7 @@ import { resolve, dirname, win32 } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 
-const TASK_TYPES = new Set([
+export const TASK_TYPES = new Set([
   'task', 'userTask', 'manualTask', 'serviceTask', 'scriptTask', 'sendTask', 'receiveTask', 'businessRuleTask',
 ]);
 const KNOWN_TYPES = new Set([
@@ -26,7 +26,7 @@ export const MAX_MODEL_BYTES = 5 * 1024 * 1024;
 export const PROCESS_FORMAT = 'sop-process-spec/1';
 const SNAPSHOT_PARTS = ['pool', 'lanes', 'participants', 'elements', 'message_flows'];
 // Ids from process.json and the model reach the output only in this form, other ids are replaced.
-const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+export const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
 const UNSAFE_ID = '<id не по шаблону>';
 const FACT_KEYS = ['id', 'about', 'kind', 'value', 'status', 'source'];
 const QUESTION_KEYS = ['id', 'block', 'about', 'text', 'closes', 'status'];

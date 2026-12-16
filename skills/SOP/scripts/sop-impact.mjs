@@ -19,10 +19,10 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {
   buildSnapshot, parseSop, frontMatterProblem, readRegularFile, processJsonPath, isSymlink, MAX_MODEL_BYTES, REQUIRED_KEYS,
+  SAFE_ID, TASK_TYPES,
 } from './sop-check.mjs';
 
-// Ids reach the output only in this form, as in sop-check; another id is replaced by its place in the array.
-const SAFE_ID = /^[A-Za-z0-9_.:-]{1,64}$/;
+// Ids reach the output only in the SAFE_ID form, as in sop-check; another id is replaced by its place in the array.
 
 // SOP sections a change touches. Element kinds (task, gateway, boundary, start, end, data) apply to an added
 // or removed element and to its label and type; the other keys are snapshot fields and parts.
@@ -73,14 +73,11 @@ const PARTS = [
   { part: 'participants', keys: ['id', 'label'], type: 'participant' },
   { part: 'message_flows', keys: ['id', 'source_ref', 'target_ref', 'label'], type: 'messageFlow' },
 ];
-const TASK_TYPES = new Set([
-  'task', 'userTask', 'manualTask', 'serviceTask', 'scriptTask', 'sendTask', 'receiveTask', 'businessRuleTask',
-  'subProcess',
-]);
 
 // Row of the section table for an element type; null for a type the table has no row for.
+// A subprocess shares the row of a task; the TASK_TYPES of sop-check do not hold it.
 function elementKind(type) {
-  if (TASK_TYPES.has(type)) return 'task';
+  if (TASK_TYPES.has(type) || type === 'subProcess') return 'task';
   if (typeof type === 'string' && type.endsWith('Gateway')) return 'gateway';
   if (type === 'boundaryEvent') return 'boundary';
   if (type === 'startEvent') return 'start';
