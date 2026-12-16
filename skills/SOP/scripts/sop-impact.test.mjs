@@ -26,6 +26,33 @@ test('sections: the table keeps the rows of the spec', () => {
   assert.deepEqual(SECTIONS.pool, [1]);
 });
 
+test('sections: the whole table is the table of the spec, row by row', () => {
+  assert.deepEqual(SECTIONS, {
+    task: [8, 12],
+    lane: [5, 8, 12],
+    previous: [8],
+    container: [8],
+    gateway: [8, 9],
+    boundary: [10],
+    timer: [10, 12],
+    start: [6],
+    end: [11],
+    data_inputs: [7, 8],
+    data_outputs: [8, 11],
+    data: [7, 8],
+    branches: [8, 9],
+    event: [10],
+    attached_to: [10],
+    cancel_activity: [10],
+    next: [10],
+    pool: [1],
+    lanes: [5],
+    participants: [5],
+    message_in: [7],
+    message_out: [11],
+  });
+});
+
 test('level 1 drops sections 3, 4, 6, 10, 12, 13, 14', () => {
   assert.deepEqual(filterLevel([1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15], 1), [1, 2, 5, 7, 8, 9, 11, 15]);
   assert.deepEqual(filterLevel([5, 8, 12], 1), [5, 8]);
@@ -262,6 +289,70 @@ test('diff: a message flow turned around touches both directions', () => {
   ]);
 });
 
+test('diff: another next of a boundary event touches section 10', () => {
+  const after = snapshotAfter((model) => { node(model, 'refund_failed').next = 'refunded'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'refund_failed', fields: ['next'], sections: [10] },
+  ]);
+});
+
+test('diff: another event definition touches section 10', () => {
+  const after = snapshotAfter((model) => { node(model, 'refund_failed').eventDefinition = 'escalationEventDefinition'; });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'refund_failed', fields: ['event'], sections: [10] },
+  ]);
+});
+
+test('diff: a boundary event moved to another task changes attached_to, section 10', () => {
+  const after = snapshotAfter((model) => {
+    const issue = node(model, 'issue_refund');
+    node(model, 'notify_refunded').boundary_events = issue.boundary_events;
+    delete issue.boundary_events;
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'refund_failed', fields: ['attached_to'], sections: [10] },
+  ]);
+});
+
+test('diff: another container touches section 8', () => {
+  const after = structuredClone(base);
+  after.elements.find((element) => element.id === 'refund_manually').container = 'review_sla';
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'изменён', id: 'refund_manually', fields: ['container'], sections: [8] },
+  ]);
+});
+
+test('diff: an added subprocess is a task, sections 8 and 12', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'approved_gw').branches[1].path.splice(1, 0,
+      { type: 'subProcess', id: 'archive_case', label: 'Archive', lane_id: 'support', expanded: false, process: [] });
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'archive_case', type: 'subProcess', sections: [8, 12] },
+    { kind: 'изменён', id: 'rejected', fields: ['previous'], sections: [8] },
+  ]);
+});
+
+test('diff: an added data store is data, sections 7 and 8', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'shop').process.splice(1, 0, { type: 'dataStore', id: 'refund_db', label: 'Refunds', lane_id: 'billing' });
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'refund_db', type: 'dataStore', sections: [7, 8] },
+  ]);
+});
+
+test('diff: an added parallel gateway is a gateway, sections 8 and 9', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'shop').process.splice(2, 0,
+      { type: 'parallelGateway', id: 'split_gw', lane_id: 'support', branches: [[], []] });
+  });
+  assert.deepEqual(diffSnapshots(base, after), [
+    { kind: 'добавлен', id: 'split_gw', type: 'parallelGateway', sections: [8, 9] },
+    { kind: 'изменён', id: 'approved_gw', fields: ['previous'], sections: [8] },
+  ]);
+});
+
 const companion = () => JSON.parse(exampleCompanion);
 
 test('related: facts and open questions about a changed id give review lines, others none', () => {
@@ -320,6 +411,24 @@ test('related: added elements and unchanged ids give no lines', () => {
   const { facts, questions } = companion();
   facts.push({ id: 'F6', about: 'notify_failed', kind: 'exception', value: 'v', status: 'владелец', source: 'Q1' });
   assert.deepEqual(relatedEntries(diffSnapshots(base, after), facts, questions), []);
+});
+
+test('related: about a changed participant or message flow gives no lines', () => {
+  const after = snapshotAfter((model) => {
+    node(model, 'customer').label = 'Client';
+    node(model, 'shop').message_flows[0].label = 'Notice';
+  });
+  const changes = diffSnapshots(base, after);
+  assert.deepEqual(changes.map((change) => change.id), ['participants:customer', 'message_flows:refund_msg']);
+  const facts = [
+    { id: 'F6', about: 'customer', kind: 'role', value: 'v', status: 'владелец', source: 'Q1' },
+    { id: 'F7', about: 'refund_msg', kind: 'output', value: 'v', status: 'проверить', source: 'Q1' },
+  ];
+  const questions = [
+    { id: 'Q19', block: 1, about: 'customer', text: 't', closes: 'c', status: 'open' },
+    { id: 'Q20', block: 1, about: 'refund_msg', text: 't', closes: 'c', status: 'open' },
+  ];
+  assert.deepEqual(relatedEntries(changes, facts, questions), []);
 });
 
 // Changes and related entries of one edit of the example: another lane of review_request, escalate deleted,
