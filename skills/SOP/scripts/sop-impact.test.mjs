@@ -581,6 +581,23 @@ test('CLI: a model equal to the snapshot is code 0 with the single line "Изм�
   assert.equal(run.stderr, '');
 });
 
+test('CLI: a stored snapshot that differs only where no report line looks is code 1 with one snapshot line', () => {
+  const edits = [
+    (snapshot) => snapshot.elements.push(structuredClone(snapshot.elements[1])),
+    (snapshot) => { snapshot.elements[1].hidden_key_7f3a = 'hidden value'; },
+    (snapshot) => { snapshot.hidden_part_7f3a = []; },
+  ];
+  for (const edit of edits) {
+    const companion = JSON.parse(exampleCompanion);
+    edit(companion.snapshot);
+    const { sopPath } = exampleCopy({ companion: JSON.stringify(companion) });
+    const run = runCli(sopPath);
+    assert.equal(run.status, 1, run.stderr);
+    assert.equal(run.stdout, 'снимок | изменён | -\n');
+    assert.equal(run.stderr, '');
+  }
+});
+
 test('CLI: a changed model is code 1 with the report lines in stdout', () => {
   const model = editedModel((model) => { node(model, 'review_request').label = 'Check request'; });
   const { sopPath } = exampleCopy({ model });

@@ -317,6 +317,10 @@ function readModel(sopPath, bpmn, modelPath) {
   return { model: parsed.value };
 }
 
+// The stored snapshot differs from the new one where no report line looks (a repeated id, a key outside the
+// snapshot key lists): code 0 is kept for equal snapshots only, and nothing of the difference is named.
+const SNAPSHOT_CHANGED = 'снимок | изменён | -';
+
 // Reads the SOP, the stored snapshot and the model and compares them. Returns { code, lines }.
 function impact({ sopPath, modelPath }) {
   const fail = (message) => ({ code: 2, lines: [message] });
@@ -334,9 +338,10 @@ function impact({ sopPath, modelPath }) {
   const snapshot = buildSnapshot(model.model, sop.meta.process_id);
   if (!snapshot) return fail(`${sopPath}: в модели нет пула с process_id из front matter`);
   const changes = diffSnapshots(content.snapshot, snapshot);
-  if (!changes.length) return { code: 0, lines: ['Изменений нет'] };
-  const related = relatedEntries(changes, content.facts, content.questions);
-  return { code: 1, lines: formatReport(changes, related, content.level) };
+  let lines;
+  if (changes.length) lines = formatReport(changes, relatedEntries(changes, content.facts, content.questions), content.level);
+  else lines = isDeepStrictEqual(content.snapshot, snapshot) ? [] : [SNAPSHOT_CHANGED];
+  return lines.length ? { code: 1, lines } : { code: 0, lines: ['Изменений нет'] };
 }
 
 const isMain = process.argv[1] && import.meta.url === pathToFileURL(realpathSync(process.argv[1])).href;
