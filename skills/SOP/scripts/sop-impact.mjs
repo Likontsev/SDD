@@ -5,8 +5,8 @@
 // The model is the file of the bpmn key in the SOP front matter, or the file given with --model.
 // Exit codes: 0 - the snapshots are equal, "Изменений нет" in stdout; 1 - the report in stdout;
 // 2 - the command line cannot be used, or the SOP, its front matter, process.json or its snapshot, or the model
-// cannot be read (each limited to 5 MB), process.json is a symlink or the model has no pool with the process_id
-// of the SOP; the message in stderr. Model hashes are not compared: only the snapshots decide.
+// cannot be read (each limited to 5 MB), process.json is a symlink or of another format, or the model has no pool
+// with the process_id of the SOP; the message in stderr. Model hashes are not compared: only the snapshots decide.
 // Messages name the paths given on the command line, the process.json path derived from the SOP path, key names
 // and ids, never values from the files.
 // Contract: spec/SPEC-sop-sync.md, section "Скрипт `sop-impact`"; snapshot format: skills/SOP/references/process-spec.md.
@@ -19,7 +19,7 @@ import { pathToFileURL } from 'node:url';
 import { isDeepStrictEqual } from 'node:util';
 import {
   buildSnapshot, parseSop, frontMatterProblem, readRegularFile, processJsonPath, isSymlink, MAX_MODEL_BYTES, REQUIRED_KEYS,
-  SAFE_ID, TASK_TYPES,
+  PROCESS_FORMAT, SAFE_ID, TASK_TYPES,
 } from './sop-check.mjs';
 
 // Ids reach the output only in the SAFE_ID form, as in sop-check; another id is replaced by its place in the array.
@@ -293,6 +293,7 @@ function readCompanion(sopPath) {
   const parsed = parseJson(file.text);
   if (!parsed) return { problem: `${path} не разбирается как JSON` };
   if (!isObject(parsed.value)) return { problem: `${path}: ожидается объект JSON` };
+  if (parsed.value.format !== PROCESS_FORMAT) return { problem: `${path}: неизвестный format, ожидается ${PROCESS_FORMAT}` };
   if (!isObject(parsed.value.snapshot)) return { problem: `${path}: нет snapshot, ожидается объект` };
   return { content: parsed.value };
 }

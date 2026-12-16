@@ -701,6 +701,17 @@ test('CLI: a process.json that is not an object is code 2', () => {
   }
 });
 
+test('CLI: a process.json of another or no format is code 2 and its value is not printed', () => {
+  for (const format of [undefined, 'hidden_format_7f3a/2', 2]) {
+    const companion = JSON.parse(exampleCompanion);
+    if (format === undefined) delete companion.format;
+    else companion.format = format;
+    const { sopPath } = exampleCopy({ companion: JSON.stringify(companion) });
+    assertRefused(runCli(sopPath), /refund_process\.process\.json: неизвестный format, ожидается sop-process-spec\/1/,
+      'hidden');
+  }
+});
+
 test('CLI: a process.json larger than 5 MB is code 2', () => {
   const { sopPath } = exampleCopy({ companion: exampleCompanion + ' '.repeat(MB5) });
   assertRefused(runCli(sopPath), /refund_process\.process\.json больше 5 МБ/);
