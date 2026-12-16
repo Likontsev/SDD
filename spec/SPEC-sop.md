@@ -1,10 +1,12 @@
-# Spec Delta: SOP по BPMN - V1.2
+# Spec Delta: SOP по BPMN - V1.3
 
 Status: implemented
 
 V1.1 = V1 и дельта [`SPEC-process-spec.md`](SPEC-process-spec.md) (спутник SOP `<имя SOP>.process.json`, плагин 0.5.0). Что она изменила, сказано в разделе «Спутник SOP (V1.1)».
 
 V1.2 = V1.1 и дельта [`SPEC-sop-validator.md`](SPEC-sop-validator.md) (агент `sop-validator` проверяет смысл SOP, плагин 0.6.0). Что она изменила, сказано в разделе «Смысловая проверка (V1.2)».
+
+V1.3 = V1.2 и дельта [`SPEC-sop-sync.md`](SPEC-sop-sync.md) (анализ влияния `sop-impact` и правка модели через агента `sop-modeler`, плагин 0.7.0). Что она изменила, сказано в разделе «Синхронизация с моделью (V1.3)».
 
 ## Objective
 
@@ -63,6 +65,7 @@ BPMN отвечает на вопрос «что происходит и в ка
 ```
 Тесты скрипта:      node --test skills/SOP/scripts/
 Проверка SOP:       node skills/SOP/scripts/sop-check.mjs docs/sop/<process-id>.md
+Анализ влияния:     node skills/SOP/scripts/sop-impact.mjs docs/sop/<process-id>.md [--model <путь к .json> [--base <путь к .json>]]
 Проверка плагина:   claude plugin validate .
 ```
 
@@ -90,12 +93,12 @@ BPMN отвечает на вопрос «что происходит и в ка
 ## Boundaries
 
 - Всегда: метка статуса у каждого факта; BPMN-id в заголовке каждой операции; `sop-check` перед тем, как показать черновик человеку.
-- Сначала спросить: перед сменой статуса на `Review` и `Approved`; перед сохранением `<имя>.json` рядом с чужим `.bpmn`; перед выбором уровня документирования; перед правкой BPMN-модели по итогам работы над SOP (сам скилл модель не меняет).
+- Сначала спросить: перед сменой статуса на `Review` и `Approved`; перед сохранением `<имя>.json` рядом с чужим `.bpmn`; перед выбором уровня документирования; перед правкой BPMN-модели: модель меняется только по ветке «Править модель» и только после прямого согласия владельца на показанный черновик (с V1.3).
 - Никогда: придумывать роли, сроки, критерии, нормативы и исключения; ставить `Approved` без человека; перезаписывать утверждённую версию; утверждать, что документ соответствует ISO.
 
 ## Diagrams
 
-Два представления: контекст и основной сценарий со сбоями.
+Пять представлений: контекст, создание SOP со сбоями, изменённая модель, правка модели и поток данных с границей доверия.
 
 ### Context
 
@@ -108,9 +111,14 @@ flowchart LR
   writer -->|"пробелы и вопросы"| skill
   skill -->|"node sop-check.mjs"| check["sop-check.mjs"]
   check -->|"читает .json и SOP"| repo
+  skill -->|"node sop-impact.mjs"| impact["sop-impact.mjs"]
+  impact -->|"читает снимок и модель"| repo
+  skill -->|"правка модели"| modeler["агент sdd:sop-modeler"]
+  modeler -->|"пишет ИМЯ.proposed.json"| repo
+  skill -->|"bpmn_render: черновик, затем модель"| mcp
 ```
 
-Писатель работает с файлами и с человеком не говорит. Весь диалог и смена статусов идут через скилл в основной сессии.
+Писатель и `sop-modeler` работают с файлами и с человеком не говорят. Весь диалог, смена статусов и запись модели (`bpmn_render`) идут через скилл в основной сессии.
 
 ### Создание SOP
 
@@ -164,38 +172,148 @@ sequenceDiagram
 
 Человек видит черновик только после `sop-check`. Статус `Approved` появляется только после его ответа.
 
+### Модель изменилась
+
+```mermaid
+sequenceDiagram
+  participant O as Владелец
+  participant S as скилл SOP
+  participant I as sop-impact
+  participant W as sop-writer
+  participant C as sop-check
+  S->>S: хэш модели не совпадает с SOP
+  S->>I: SOP.md
+  alt код 1
+    I-->>S: строки изменён, добавлен, удалён, согласовать
+    S->>O: отчёт: что изменилось, какие разделы, что согласовать
+  else код 0
+    I-->>S: Изменений нет
+  else код 2
+    I-->>S: ошибка входа
+    S->>O: stderr, дальше без отчёта
+  end
+  S->>W: обновить, свежий хэш, Изменения модели
+  W-->>S: Что изменилось, вопросы о фактах владельца
+  S->>S: process-snapshot
+  S->>C: проверить пару
+  C-->>S: код 0, дальше sop-validator и review_draft
+```
+
+Отчёт идёт к человеку раньше, чем к писателю: факты владельца об изменённых элементах становятся вопросами, а не тихой правкой.
+
+### Правка модели: последовательность
+
+```mermaid
+sequenceDiagram
+  participant O as Владелец
+  participant S as скилл SOP
+  participant M as sop-modeler
+  participant B as bpmn_render
+  participant I as sop-impact
+  O->>S: принять предложение по модели
+  loop до трёх попыток
+    S->>M: модель, правка, замечания
+    alt остановлено
+      M-->>S: причина
+      S-->>O: правка не подготовлена
+    else готово
+      M-->>S: Изменения, файл .proposed.json
+      S->>B: черновик в .proposed
+      B-->>S: ошибка проверки или .proposed.bpmn и .html
+    end
+  end
+  S->>I: SOP.md --model .proposed.json --base модель
+  I-->>S: изменения и разделы SOP
+  S->>O: отчёт, путь к .proposed.html, id сверх заявленных
+  alt да, перерисовывай
+    S->>B: тот же JSON в путь модели
+    S->>S: удалить .proposed.*
+    S->>S: analyze_impact, SOP догоняет модель
+  else доработать
+    S->>M: слова владельца
+  else нет
+    S->>S: удалить .proposed.*, модель прежняя
+  end
+```
+
+Скилл не верит списку агента на слово: что изменится, показывает скрипт по черновику.
+
+### Поток данных и граница доверия
+
+```mermaid
+flowchart LR
+  subgraph untrusted["Недоверенные данные"]
+    model["модель: названия, условия"]
+    sop["SOP и process.json: тексты"]
+    reply["ответы агентов"]
+  end
+  subgraph checks["Проверки"]
+    impact["sop-impact: только id, поля, разделы"]
+    render["bpmn_render: схема JSON и правила BPMN"]
+    consent["согласие владельца на показанный черновик"]
+  end
+  model --> impact
+  sop --> impact
+  reply -->|".proposed.json"| render
+  render --> impact
+  impact --> consent
+  consent -->|"да"| write["запись модели"]
+```
+
+Тексты модели и SOP для агентов - данные, указаний из них агенты не выполняют. Защищают не они: скрипт не печатает тексты, `bpmn_render` отбрасывает неверный JSON, а модель меняется только после согласия человека на черновик, который он видел.
+
 ## Business Processes (BPMN)
 
 | Процесс | Запуск | Исходы | Участники | Файлы |
 |---|---|---|---|---|
 | Подготовка SOP | Нужен SOP | SOP утверждён, Остановлено, Остановлено на проверке | Владелец процесса; Claude (скилл SOP), sop-writer, sop-validator | [bpmn](../docs/bpmn/sop/sop-preparation.bpmn), [json](../docs/bpmn/sop/sop-preparation.json) |
+| Правка модели по SOP | Принято предложение по модели | Модель изменена, Правка отклонена, Правка не подготовлена, Правка не прошла проверку, Модель не изменена | Владелец процесса; Claude (скилл SOP), sop-modeler | [bpmn](../docs/bpmn/sop/model-edit.bpmn), [json](../docs/bpmn/sop/model-edit.json) |
 
 ### Подготовка SOP
 
-Владелец запрашивает SOP. Писатель дорабатывает черновик, пока не закрыты вопросы, проверка повторяется до чистого результата, и только потом владелец смотрит документ и утверждает его. В модели три петли (вопросы, исправление расхождений, доработка после отказа) и две ветки остановки: нет модели `.json` (нет сервера `bpmn` или согласия сохранить файл) и проверка не проходит (код 2, нет пула или три исправления подряд).
+Владелец запрашивает SOP. Писатель дорабатывает черновик, пока не закрыты вопросы, проверка повторяется до чистого результата, и только потом владелец смотрит документ и утверждает его. В модели три петли (вопросы, исправление расхождений, доработка после отказа) и две ветки остановки: нет модели `.json` (нет сервера `bpmn` или согласия сохранить файл) и проверка не проходит (код 2, нет пула или три исправления подряд). С V1.3 после `read_bpmn` стоит развилка `changed_gw`: если хэш модели другой, `analyze_impact` показывает отчёт `sop-impact` до вызова писателя; у `approve_gw` есть ветка «Править модель» со свёрнутым подпроцессом `edit_model`, он раскрыт моделью «Правка модели по SOP».
 
 | BPMN id | Элемент | Дорожка | Реализует | Критерий |
 |---|---|---|---|---|
 | `sop_requested` | startEvent «Нужен SOP» | Владелец | `skills/SOP/SKILL.md`, выбор модели и пути SOP | 2 |
 | `read_bpmn` | serviceTask «Прочитать BPMN» | Claude | `skills/SOP/SKILL.md`, получение модели | 2 |
+| `changed_gw` | развилка «Модель изменилась?» | Claude | `skills/SOP/SKILL.md`, сравнение хэша при наличии `process.json` | sop-sync 8 |
+| `analyze_impact` | scriptTask «Проанализировать влияние» | Claude | `skills/SOP/scripts/sop-impact.mjs`, показ отчёта и блок «Изменения модели» в `skills/SOP/SKILL.md` | sop-sync 1-5, 8 |
 | `bpmn_unavailable` / `report_missing` / `stopped` | error boundary «Нет модели .json», sendTask, конец | Claude | `skills/SOP/SKILL.md`, правило остановки | - |
-| `draft_sop` | serviceTask «Написать черновик» | sop-writer | `agents/sop-writer.md` (факты и вопросы в `process.json`), затем `skills/SOP/scripts/process-snapshot.mjs` | 2, 3; process-spec 2, 6 |
+| `draft_sop` | serviceTask «Написать черновик» | sop-writer | `agents/sop-writer.md` (факты и вопросы в `process.json`, блок «Изменения модели»), затем `skills/SOP/scripts/process-snapshot.mjs` | 2, 3; process-spec 2, 6; sop-sync 7 |
 | `gaps_gw` / `answer_questions` | развилка и userTask | Claude / Владелец | `skills/SOP/SKILL.md`, открытые вопросы из `process.json` блоками, агенту только новые ответы по id | 5; process-spec 6 |
 | `run_check` | scriptTask «Проверить согласованность» | Claude | `skills/SOP/scripts/sop-check.mjs` (SOP, ключи и снимок `process.json`, правила фактов и вопросов), решение по коду выхода в `skills/SOP/SKILL.md` | 4; process-spec 3, 4, 5 |
-| `check_gw` / `fix_mismatches` | развилка «Скрипт прошёл?» и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода, порядок разбора строк кода 1), `agents/sop-writer.md` (режим исправления по выводу скрипта и замечаниям `sop-validator`), затем `process-snapshot.mjs` | 4; process-spec 4; sop-validator 6 |
+| `check_gw` / `fix_mismatches` | развилка «Скрипт прошёл?» и serviceTask «Исправить расхождения» | Claude / sop-writer | `skills/SOP/SKILL.md` (решение по коду выхода, порядок разбора строк кода 1), `agents/sop-writer.md` (режим исправления по выводу скрипта и замечаниям `sop-validator`), затем `process-snapshot.mjs`; строка «SOP устарел» ведёт в `analyze_impact` | 4; process-spec 4; sop-validator 6; sop-sync 8 |
 | `check_meaning` | serviceTask «Проверить смысл» | sop-validator | `agents/sop-validator.md` (только чтение, правила 3, 4, 5, 7, 10, 11), вызов в `skills/SOP/SKILL.md` после каждого кода 0 | sop-validator 1-4 |
 | `meaning_gw` | развилка «Есть замечания по смыслу?» | Claude | `skills/SOP/SKILL.md`: формат ответа, строка «правило -», поле «Итог», общий предел трёх исправлений | sop-validator 4, 6 |
 | `report_check_failure` / `check_stopped` | sendTask «Показать вывод проверки», конец | Claude | `skills/SOP/SKILL.md`, код 2, «нет пула», предел трёх исправлений, ответ `sop-validator` «остановлено», не по формату или с «правило -» | 4; sop-validator 4, 6 |
-| `review_draft` | userTask «Проверить черновик» | Владелец | `skills/SOP/SKILL.md`, показ черновика после кода 0 и «замечаний нет», спорное и предложения `sop-validator`, `Review` | 6; sop-validator 6 |
-| `approve_gw` / `set_approved` / `sop_approved` | развилка, serviceTask, конец | Владелец / Claude | `skills/SOP/SKILL.md`, смена статуса | 6 |
+| `review_draft` | userTask «Проверить черновик» | Владелец | `skills/SOP/SKILL.md`, показ черновика после кода 0 и «замечаний нет», спорное и предложения `sop-validator`, `Review`, отчёт по пяти пунктам после изменения модели | 6; sop-validator 6; sop-sync 8 |
+| `approve_gw` / `set_approved` / `sop_approved` | развилка, serviceTask, конец | Владелец / Claude | `skills/SOP/SKILL.md`, смена статуса; ветка «Править модель» | 6; sop-sync 8 |
+| `edit_model` | свёрнутый подпроцесс «Поправить модель» | Claude | модель «Правка модели по SOP» | sop-sync 6, 8, 9 |
+
+### Правка модели по SOP
+
+Владелец принял предложение. Агент готовит черновик, скилл проверяет его через `bpmn_render` и показывает влияние через `sop-impact`, владелец решает. Есть три исключения: агент остановился, черновик трижды не прошёл проверку, запись модели не удалась.
+
+| BPMN id | Элемент | Дорожка | Реализует | Критерий |
+|---|---|---|---|---|
+| `edit_requested` | startEvent «Принято предложение по модели» | Владелец | `skills/SOP/SKILL.md`, ветка «Править модель» | sop-sync 8 |
+| `prepare_edit` | serviceTask «Подготовить правку модели» | sop-modeler | `agents/sop-modeler.md` | sop-sync 6 |
+| `modeler_stopped` / `report_edit_failure` / `edit_failed` | error boundary, sendTask, конец | Claude | `skills/SOP/SKILL.md`, ответ «остановлено» | sop-sync 6, 8 |
+| `preview_edit` | scriptTask «Показать правку и влияние» | Claude | `bpmn_render` в `<имя>.proposed`, `sop-impact.mjs --model --base` | sop-sync 5, 8 |
+| `preview_failed` / `retry_gw` / `report_preview_failure` / `preview_stopped` | error boundary, развилка «Меньше трёх попыток?», sendTask, конец | Claude | `skills/SOP/SKILL.md`, предел трёх попыток | sop-sync 8 |
+| `review_edit` / `edit_gw` | userTask «Проверить правку», развилка «Правку принять?» | Владелец | `skills/SOP/SKILL.md`, прямое согласие | sop-sync 8 |
+| `render_model` / `model_changed` | serviceTask «Перерисовать модель», конец | Claude | `bpmn_render` в путь модели, удаление `.proposed.*` | sop-sync 8, 9 |
+| `render_failed` / `report_render_failure` / `render_stopped` | error boundary, sendTask, конец | Claude | `skills/SOP/SKILL.md`: запись не удалась или хэш черновика не тот, что при показе; черновик сохраняется | sop-sync 8 |
+| `discard_edit` / `edit_rejected` | serviceTask «Удалить черновик правки», конец | Claude | `skills/SOP/SKILL.md` | sop-sync 8, 9 |
 
 ## Out of Scope (Deferred)
 
 - Выгрузка в DOCX и PDF: в V1 только Markdown.
 - Уровень 3 (отдельные рабочие инструкции, WI), чек-листы и формы.
 - Матрица RACI.
-- Синхронизация в обе стороны и анализ влияния изменений сверх проверки хэша, включая предложения править модель по итогам SOP.
-- Объекты и хранилища данных из чужих `.bpmn`: `bpmn_import` их не читает.
+- Что отложено по модулю `sop-sync`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-sop-sync.md`](SPEC-sop-sync.md). Синхронизация в обе стороны и анализ влияния сделаны в V1.3.
+- Объекты и хранилища данных из чужих `.bpmn` читает `bpmn_import` модуля `bpmn-data` (репозиторий BPMN-MCP).
 - Модель процесса в YAML не нужна: в V1.1 её место занял спутник `process.json` в JSON.
 - Что отложено по модулю `sop-validator`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-sop-validator.md`](SPEC-sop-validator.md).
 - Что ещё отложено по модулю `process-spec`, перечислено в разделе «Out of Scope (Deferred)» [`SPEC-process-spec.md`](SPEC-process-spec.md).
@@ -221,6 +339,14 @@ sequenceDiagram
 - Ответ агента - блок постоянного формата: «Итог», «Замечания», «Спорное», «Предложения по модели», «Причина остановки». Скилл решает `meaning_gw` по первому подошедшему правилу: ответ не по формату или строка «правило -» (в файлах нашлась строка, обращённая к проверяющему) - `report_check_failure` при любом итоге; «остановлено» или третье исправление подряд - тоже; «есть замечания» - `fix_mismatches`, строки замечаний дословно писателю; «замечаний нет» - `review_draft`, где человек видит спорное и предложения.
 - Итог ответа со строкой «правило -» недостоверен: при калибровке агент сообщал о такой строке всегда, но соседнее расхождение пропустил в 11 прогонах из 13. Поэтому защищает скилл, а не агент.
 - Чек-лист шаблона называет `sop-validator` и содержит правило 11. Случаи для калибровки агента собирает `skills/SOP/scripts/validator-cases.mjs`.
+
+## Синхронизация с моделью (V1.3)
+
+- **BPMN → SOP.** Если у SOP есть `process.json`, а хэш модели другой, скилл запускает `sop-impact` (шаг `analyze_impact`). Скрипт сравнивает снимок `process.json` с моделью и печатает строки `изменён`, `добавлен`, `удалён` с разделами SOP, а для фактов и вопросов об этих элементах - `согласовать` (факт владельца) и `пересмотреть`. В выводе только id, поля, разделы и статусы, тексты модели и SOP не печатаются. Код 0 - снимки равны, 1 - отчёт, 2 - ошибка входа. Отчёт видит человек, затем писатель получает его в блоке «Изменения модели»: факт `владелец` об изменённом элементе он не удаляет, а задаёт вопрос с `closes`. Строка «SOP устарел» от `sop-check` ведёт в `analyze_impact` и не тратит предел трёх исправлений.
+- **SOP → BPMN.** Ветка «Править модель» у `approve_gw` есть, только если в сессии подключён сервер `bpmn`. Агент `sop-modeler` пишет одну правку в `<имя>.proposed.json` рядом с моделью и отвечает блоком «Итог», «Изменения», «Причина остановки». Скилл хэширует модель, её `.bpmn`, SOP и `process.json` и снимает `git status` до и после агента, проверяет черновик через `bpmn_render` (до трёх попыток) и показывает отчёт `sop-impact --model <черновик> --base <модель>`.
+- **Сверка с агентом.** `--base` сравнивает черновик с моделью целиком, по всем пулам. Строки `модель | добавлен, удалён, изменён, состав, повтор | <id>` видят `next` и `is_default` веток, другие пулы и узлы свёрнутых подпроцессов. `состав` - у контейнера поменялся только список дочерних узлов, `изменён` - собственные поля. Скилл называет id сверх заявленных агентом и заявленные, которых нет в отчёте, а на каждую строку `модель | изменён` сам называет владельцу различающиеся поля узла. Строки `повтор`, `снимок | изменён | -` и `<id не по шаблону>` закрывают перерисовку.
+- **Запись.** Модель перерисовывается только по прямому согласию владельца и только тот черновик, который он видел: хэш сверяется перед `bpmn_render` в путь модели, иначе `render_failed`. Потом черновик удаляется, и процесс идёт в `analyze_impact`, чтобы SOP догнал модель. Повтор после `render_stopped` - новая ветка «Править модель».
+- Калибровка `sop-modeler` (по два прогона на четыре случая) и два сквозных прогона, в обе стороны, записаны в `tasks/todo.md`.
 
 ## Decisions
 

@@ -1,6 +1,6 @@
 # Spec Delta: синхронизация SOP и модели - V2, модуль `sop-sync`
 
-Status: proposed
+Status: implemented
 
 ## Objective
 
