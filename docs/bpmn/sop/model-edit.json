@@ -128,14 +128,14 @@
                     {
                       "type": "boundaryEvent",
                       "id": "render_failed",
-                      "label": "Запись не удалась",
+                      "label": "Запись не удалась или черновик изменён",
                       "eventDefinition": "errorEventDefinition",
                       "cancel_activity": true,
                       "path": [
                         {
                           "type": "sendTask",
                           "id": "report_render_failure",
-                          "label": "Показать ошибку записи",
+                          "label": "Показать, почему модель не записана",
                           "lane_id": "claude"
                         },
                         {

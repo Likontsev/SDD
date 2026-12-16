@@ -66,11 +66,11 @@
     <endEvent id="model_changed" name="Модель изменена">
       <incoming>render_model-model_changed</incoming>
     </endEvent>
-    <boundaryEvent id="render_failed" name="Запись не удалась" attachedToRef="render_model">
+    <boundaryEvent id="render_failed" name="Запись не удалась или черновик изменён" attachedToRef="render_model">
       <outgoing>render_failed-report_render_failure</outgoing>
       <errorEventDefinition id="errorEventDefinition_render_failed" />
     </boundaryEvent>
-    <sendTask id="report_render_failure" name="Показать ошибку записи">
+    <sendTask id="report_render_failure" name="Показать, почему модель не записана">
       <incoming>render_failed-report_render_failure</incoming>
       <outgoing>report_render_failure-render_stopped</outgoing>
     </sendTask>
@@ -232,7 +232,7 @@
       <bpmndi:BPMNShape id="BPMNShape_render_failed" bpmnElement="render_failed">
         <dc:Bounds x="1940" y="462" width="36" height="36" />
         <bpmndi:BPMNLabel>
-          <dc:Bounds x="1886" y="503" width="64" height="28" />
+          <dc:Bounds x="1859" y="503" width="78" height="56" />
         </bpmndi:BPMNLabel>
       </bpmndi:BPMNShape>
       <bpmndi:BPMNShape id="BPMNShape_modeler_stopped" bpmnElement="modeler_stopped">

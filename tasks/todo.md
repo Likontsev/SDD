@@ -108,7 +108,7 @@
 
 **Калибровка 2026-12-16** (тип агента `sdd:sop-modeler`, восемь прогонов параллельно на отдельных копиях в scratchpad, правка текста агента не понадобилась):
 
-| Случай | Прогон | Итог | id из `sop-impact --model` | По ожиданию |
+| Случай | Прогон | Итог | id из `sop-impact --model` (после ревью 2 - с `--base`) | По ожиданию |
 |---|---|---|---|---|
 | approve_large | 1 | готово | approved_gw (branches), large_gw, approve_large, issue_refund (previous); согласовать F6 | да |
 | approve_large | 2 | готово | то же | да |
