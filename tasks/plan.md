@@ -50,7 +50,7 @@ Source spec: `spec/SPEC-sop-sync.md`
 - [x] Все 12 критериев спецификации выполнены, Definition of Done соблюдён
 - [x] Ревью `sdd:sdd-reviewer`, Critical и required закрыты (пять кругов: 25d9725, 39c9033, 8d08960, 2750d48 - Request changes; cafbf50 - Approve; Optional и Nit пятого круга закрыты в 1c6968a)
 - [x] Итог внесён в `spec/SPEC-sop.md`, дельта получает `Status: implemented`
-- [ ] Push в `main` с согласия пользователя после проверки на секреты и личную почту
+- [x] Push в `main` с согласия пользователя после проверки на секреты и личную почту (8ac764b..f482fa8, 2026-12-16)
 
 ## Risks and Mitigations
 
